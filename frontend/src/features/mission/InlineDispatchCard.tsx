@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, Clock3, GitBranch, LoaderCircle, X } from 'lucide-react'
 import type { CardAction, CardActionRequest, GateDto, WorkItemDto, WorkerNodeDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
@@ -75,12 +75,13 @@ function DispatchTaskCard({ call, task, gates, onAction, onOpenTask }: {
   readonly onAction?: ActionHandler
   readonly onOpenTask?: (item: WorkItemDto) => void
 }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const relative = useMemo(() => relativeTime(task?.updated_at), [task?.updated_at])
   if (!task) {
     const fact = call?.presentation ?? { phase: 'sync', label: '等待同步', tone: 'plain' as const }
     return <button type="button" className="pivot-roster inline-dispatch-card__missing" disabled data-dispatch-status={fact.phase} data-fact-tone={fact.tone}><Bot aria-hidden size={16} /><span>{call?.input || '关联任务'}</span><small>{fact.label}</small></button>
   }
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const presentation = call?.presentation ?? taskPresentation(task, { gates })
   const Icon = statusIcon(presentation)
   const gate = gates.find(item => item.task_id === task.id && item.state === 'open')
@@ -109,7 +110,7 @@ function DispatchTaskCard({ call, task, gates, onAction, onOpenTask }: {
       {latest && <p className="inline-dispatch-card__progress">{latest}</p>}
       <div className="inline-dispatch-card__meta">
         <span className="inline-dispatch-card__agent" title={task.model_policy?.model || undefined}><GitBranch size={12} aria-hidden />{task.model_policy?.model || task.plugin}</span>
-        <time>{relativeTime(task.updated_at)}</time>
+        <time>{relative}</time>
       </div>
       <div className="inline-dispatch-card__foot">
         <button type="button" className="inline-dispatch-card__detail" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}>
@@ -120,7 +121,7 @@ function DispatchTaskCard({ call, task, gates, onAction, onOpenTask }: {
         <div className="inline-dispatch-card__gate" data-gate-kind={gate.kind}>
           <div className="inline-dispatch-card__gate-copy"><AlertCircle size={13} aria-hidden /><span>{gate.kind === 'approval' ? '待审批' : gate.kind === 'clarify' ? '待答复' : '待验收'} · {gateText(gate)}</span></div>
           {gate.kind === 'approval' && onAction ? <div className="inline-dispatch-card__gate-actions">
-            {gateActions(gate).map(action => <button key={action.id} type="button" disabled={busy} data-tone={action.tone} onClick={() => void submit(action)}>{action.label}</button>)}
+            {gateActions(gate).map(action => <button key={action.id} type="button" disabled={busy} aria-busy={busy || undefined} data-tone={action.tone} onClick={() => void submit(action)}>{action.label}</button>)}
           </div> : <button type="button" className="inline-dispatch-card__answer" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}>前往答复</button>}
           {busy && <span className="inline-dispatch-card__busy" role="status">提交中…</span>}
           {error && <span className="inline-dispatch-card__error" role="alert">{error}</span>}
@@ -144,11 +145,17 @@ export function InlineDispatchCard({ calls, tasks, task, gates = [], state, onAc
     result[phase] = (result[phase] || 0) + 1
     return result
   }, {})
-  const waiting = valid.filter(entry => entry.call?.presentation?.tone === 'waiting').length
-  const failed = valid.filter(entry => entry.call?.presentation?.phase === 'failed').length
-  const summary = `${valid.length} 项任务 · ${counts.progress || counts.coordinating || counts.claimed || 0} 执行中 · ${counts.approval || counts.clarify || counts.review || 0} 待审批 · ${counts.done || 0} 已完成${waiting || failed ? `（${waiting ? `${waiting} 待处理` : ''}${waiting && failed ? ' · ' : ''}${failed ? `${failed} 失败` : ''}）` : ''}`
+  const activeCount = (counts.progress || 0) + (counts.coordinating || 0) + (counts.claimed || 0)
+  const approvalCount = (counts.approval || 0) + (counts.clarify || 0) + (counts.review || 0)
+  const summaryParts = [`${valid.length} 项任务`]
+  if (activeCount) summaryParts.push(`${activeCount} 执行中`)
+  if (approvalCount) summaryParts.push(`${approvalCount} 待审批`)
+  if (counts.waiting) summaryParts.push(`${counts.waiting} 待处理`)
+  if (counts.done) summaryParts.push(`${counts.done} 已完成`)
+  if (counts.failed) summaryParts.push(`${counts.failed} 失败`)
+  const summary = summaryParts.join(' · ')
   return (
-    <div className="inline-dispatch-group" data-native-chat-subagent-run="" data-dispatch-group="">
+    <div className="inline-dispatch-group" data-native-chat-subagent-run="">
       {valid.length > 1 && <button type="button" className="inline-dispatch-group__head" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}><Bot size={15} aria-hidden /><strong>{summary}</strong><ChevronDown size={14} aria-hidden className={open ? 'is-open' : undefined} /></button>}
       {(valid.length === 1 || open) && <div id={valid.length > 1 ? listId : undefined} className="inline-dispatch-group__list">{valid.map(entry => <DispatchTaskCard key={entry.call?.id ?? entry.task?.id ?? 'dispatch'} call={entry.call} task={entry.task} gates={effectiveGates} onAction={onAction} onOpenTask={onOpenTask} />)}</div>}
     </div>

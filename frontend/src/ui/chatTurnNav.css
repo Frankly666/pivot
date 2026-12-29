@@ -9,7 +9,7 @@
   transform: translate3d(0, -50%, 0);
   pointer-events: none;
 }
-.chat-turn-nav--page { left: 18px; }
+.chat-turn-nav--page { left: 22px; }
 .chat-turn-nav--stage { left: 14px; opacity: 0.78; transition: opacity 180ms cubic-bezier(0.22, 0.78, 0.36, 1); }
 .chat-turn-nav__rail {
   position: relative;

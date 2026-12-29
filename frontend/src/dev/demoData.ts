@@ -104,6 +104,20 @@ export function createDemoSeed() {
       blocks: [{ kind: 'reasoning', text: '核对 13 期规范每一项参数与代码实现：001 拟物按键、002 安全三角区、004 超椭圆、005 拖拽避让、007 排版、011 缓动、012 点阵气泡、013 冲击波、014 碎块物理、015 连续性、016 Toast/通知、017 等待态。', duration_ms: 2800 }],
       status: 'done', turn_id: 'dturn-1', created_at: ago(5),
     },
+    { id: 'dm-3', session_id: 'thr-1', channel: 'daily', client_message_id: 'dcm-3', role: 'user', text: '再核对一下桌面代码块和全局舞台的遮挡关系。', blocks: [], status: 'done', turn_id: 'dturn-2', created_at: ago(4) },
+    {
+      id: 'dm-4', session_id: 'thr-1', channel: 'daily', client_message_id: 'dcm-4', role: 'assistant',
+      text: '桌面折叠代码块现在保留约 12–13 行预览，底部渐隐与「展开全部」按钮一起落在输入卡上方的安全区。全局舞台的回到最新胶囊也下移到输入器上缘，正文和代码预览都不会被盖住。',
+      blocks: [{ kind: 'reasoning', text: '在 1440×900 舞台中复核代码预览、输入器和回到最新胶囊的垂直安全间距。', duration_ms: 1900 }],
+      status: 'done', turn_id: 'dturn-2', created_at: ago(3),
+    },
+    { id: 'dm-5', session_id: 'thr-1', channel: 'daily', client_message_id: 'dcm-5', role: 'user', text: '最后给出移动端验收时最容易漏掉的三项。', blocks: [], status: 'done', turn_id: 'dturn-3', created_at: ago(2) },
+    {
+      id: 'dm-6', session_id: 'thr-1', channel: 'daily', client_message_id: 'dcm-6', role: 'assistant',
+      text: '移动端建议重点看三项：触控热区保持 44×44px，减弱动效同时响应系统偏好和应用开关，横向表格右侧保留足够内距并可自然滚动。',
+      blocks: [{ kind: 'reasoning', text: '按窄屏触控、动效偏好和表格横向滚动三条红线整理最终验收清单。', duration_ms: 1200 }],
+      status: 'done', turn_id: 'dturn-3', created_at: ago(1),
+    },
   ]
 
   const dailyMessages2 = [

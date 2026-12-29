@@ -86,7 +86,7 @@ export function OrcaTranscriptRows({ items, taskState, turnStatus, taskId, compo
     const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
     const promptText = isAssistantMsg && turnKey ? turnPromptMap.get(turnKey) : undefined
     const node = row.kind === 'run' ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
-      : row.kind === 'roster' ? <OrcaDispatchedRoster onOpenTask={onOpenTask} onAction={onAction} gates={dispatchGates} calls={turnKey ? dispatchedTasks(turnKey) : []} disclosure={useDisclosure(`roster:${row.id}`, false)} />
+      : row.kind === 'roster' ? <OrcaDispatchedRoster onOpenTask={onOpenTask} onAction={onAction} gates={dispatchGates} calls={turnKey ? dispatchedTasks(turnKey) : []} disclosure={useDisclosure(`roster:${row.id}`, true)} />
       : row.message.role === 'reasoning' ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
       : <OrcaMessageRow message={row.message} reveal={isFreshArrival} workedSeconds={settledWorked} onReedit={onReeditDraft} forceShowActions={row.id === latestAssistantId}
         onEditSubmit={row.message.role === 'user' && !working && composer?.connected !== false ? async text => { await onSend(text) } : undefined}

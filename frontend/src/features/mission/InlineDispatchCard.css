@@ -1,11 +1,12 @@
-.inline-dispatch-group { display: grid; gap: 7px; min-width: 0; }
+.inline-dispatch-group { display: grid; gap: 8px; width: 100%; min-width: 0; }
 .inline-dispatch-group__head,
 .inline-dispatch-card { border: 1px solid var(--p2-border); background: var(--p2-subtle); color: var(--p2-ink); }
-.inline-dispatch-group__head { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 7px 10px; border-radius: var(--p2-radius, 8px); color: var(--p2-muted); text-align: start; cursor: pointer; }
-.inline-dispatch-group__head strong { min-width: 0; overflow: hidden; color: var(--p2-ink); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.inline-dispatch-group__head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 7px 12px; border-radius: var(--p2-radius, 10px); color: var(--p2-muted); text-align: start; cursor: pointer; }
+.inline-dispatch-group__head strong { min-width: 0; overflow: hidden; color: var(--p2-ink); font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .inline-dispatch-group__head svg:last-child { margin-inline-start: auto; transition: transform 140ms var(--p2-ease, ease); }
+.inline-dispatch-group__head[aria-expanded='true'] svg:last-child,
 .inline-dispatch-group__head svg:last-child.is-open { transform: rotate(180deg); }
-.inline-dispatch-group__list { display: grid; gap: 7px; }
+.inline-dispatch-group__list { display: grid; gap: 8px; width: 100%; min-width: 0; }
 .inline-dispatch-card { display: grid; gap: 7px; min-width: 0; padding: 11px 12px; border-radius: var(--p2-card-radius, 12px); box-shadow: var(--p2-card-shadow, none); }
 .inline-dispatch-card__head,
 .inline-dispatch-card__meta,

@@ -110,6 +110,16 @@ export function OrcaChatView({
     if (!counts.total || !pane || !scope) return
     return orcaWorkerRosterMeasuredVars({ row: frame, chip: chipBox.current, stack: chipStack.current, scope, pane, open: rosterOpen })
   }, [counts.total, rosterOpen])
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const field = root?.querySelector<HTMLElement>('[data-composer-field]')
+    if (!root || !field) return
+    const sync = () => root.style.setProperty('--native-chat-global-jump-bottom', `${Math.ceil(field.getBoundingClientRect().height + 10)}px`)
+    sync()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
+    observer?.observe(field)
+    return () => { observer?.disconnect(); root.style.removeProperty('--native-chat-global-jump-bottom') }
+  }, [composer?.scope])
   useEffect(() => {
     if (!rosterOpen) return
     const press = (event: PointerEvent) => {

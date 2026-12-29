@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import type { CardActionRequest, MessageDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
@@ -19,7 +19,8 @@ export function useTaskDetailSync({ state, transport, selectedItem, dialogMessag
   const [retry, setRetry] = useState(0)
   const [actionRevision, setActionRevision] = useState('')
   const taskId = selectedItem?.id
-  const sameRound = (task: WorkItemDto) => task.id === selectedItem?.id && task.session_id === selectedItem.session_id && task.iteration === selectedItem.iteration
+  const sameRound = useCallback((task: WorkItemDto) => task.id === selectedItem?.id && task.session_id === selectedItem?.session_id && task.iteration === selectedItem?.iteration,
+    [selectedItem?.id, selectedItem?.session_id, selectedItem?.iteration])
   const detail = loaded && sameRound(loaded.record.task) ? loaded.record : null
   const lease = leaseKey(selectedItem?.active_job)
   const detailKey = selectedItem ? JSON.stringify([selectedItem.session_id, selectedItem.id, selectedItem.updated_at, selectedItem.state, selectedItem.iteration,
@@ -39,7 +40,7 @@ export function useTaskDetailSync({ state, transport, selectedItem, dialogMessag
       setDetail({ record: next, snapshot: state.snapshotRevision }); setActionRevision(revision)
     }).catch(() => { if (active) setDetailError(true) })
     return () => { active = false; controller.abort() }
-  }, [transport, taskId, detailKey, retry, state.connected])
+  }, [transport, taskId, detailKey, retry, revision, state.connected, sameRound])
   const dialogThinking = useMemo(() => selectedItem ? orcaTaskThinking(dialogMessages, selectedItem.id) : new Map(), [selectedItem, dialogMessages])
   const taskEvents = useMemo(() => {
     const raw = detail?.events ?? []

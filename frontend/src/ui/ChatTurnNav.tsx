@@ -26,7 +26,8 @@ export function ChatTurnNav({ turns, scrollRef, itemSelector, targetContainerRef
   const openTimer = useRef<number | null>(null)
   const closeTimer = useRef<number | null>(null)
   const tipRef = useRef<HTMLDivElement | null>(null)
-  const highlightTimers = useRef(new Map<string, number>())
+  const highlightTimer = useRef<number | null>(null)
+  const highlightedTarget = useRef<HTMLElement | null>(null)
   const entries = useMemo(() => buildChatTurnNavEntries(turns, activeIndex), [turns, activeIndex])
 
   useEffect(() => setActiveIndex(prev => Math.max(0, Math.min(turns.length - 1, prev))), [turns.length])
@@ -58,7 +59,8 @@ export function ChatTurnNav({ turns, scrollRef, itemSelector, targetContainerRef
   useEffect(() => () => {
     if (openTimer.current !== null) window.clearTimeout(openTimer.current)
     if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
-    highlightTimers.current.forEach(timer => window.clearTimeout(timer))
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightedTarget.current?.removeAttribute('data-turn-highlight')
   }, [])
   if (!turns.length) return null
   const cancelClose = () => { if (closeTimer.current !== null) { window.clearTimeout(closeTimer.current); closeTimer.current = null } }
@@ -80,10 +82,16 @@ export function ChatTurnNav({ turns, scrollRef, itemSelector, targetContainerRef
     const target = root?.querySelector<HTMLElement>(itemSelector(entry.id))
     const reduced = document.documentElement.dataset.reducedMotion === 'true' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     target?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+    if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    highlightedTarget.current?.removeAttribute('data-turn-highlight')
     if (target) {
       target.dataset.turnHighlight = 'true'
-      const previous = highlightTimers.current.get(entry.id); if (previous) window.clearTimeout(previous)
-      highlightTimers.current.set(entry.id, window.setTimeout(() => { delete target.dataset.turnHighlight; highlightTimers.current.delete(entry.id) }, HIGHLIGHT_MS))
+      highlightedTarget.current = target
+      highlightTimer.current = window.setTimeout(() => {
+        delete target.dataset.turnHighlight
+        highlightedTarget.current = null
+        highlightTimer.current = null
+      }, HIGHLIGHT_MS)
     }
     setActiveIndex(entry.index)
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Copy } from 'lucide-react'
 import { copyText } from '../../lib/clipboard'
 import './markdownCodeBlock.css'
@@ -10,7 +10,25 @@ export interface MarkdownCodeBlockProps {
 
 function CodeCopyButton({ code }: { readonly code: string }) {
   const [copied, setCopied] = useState(false)
-  const copy = () => { void copyText(code).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800) }) }
+  const timer = useRef<number | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => () => {
+    mounted.current = false
+    if (timer.current !== null) window.clearTimeout(timer.current)
+  }, [])
+  const copy = () => {
+    void copyText(code).then(() => {
+      if (!mounted.current) return
+      setCopied(true)
+      if (timer.current !== null) window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => {
+        timer.current = null
+        if (mounted.current) setCopied(false)
+      }, 1800)
+    }).catch(() => {
+      if (mounted.current) setCopied(false)
+    })
+  }
   return <button type="button" className="md-code-block__copy" data-copy-state={copied ? 'copied' : 'idle'} aria-label={copied ? '已复制' : '复制代码'} onClick={copy}>{copied ? <><Check size={13} aria-hidden />已复制</> : <><Copy size={13} aria-hidden />复制代码</>}</button>
 }
 
@@ -25,7 +43,7 @@ export function MarkdownCodeBlock({ code, language = '' }: MarkdownCodeBlockProp
         <CodeCopyButton code={code} />
       </div>
       <div className="md-code-block__viewport"><pre><code>{code}</code></pre></div>
-      {long && <button type="button" className="md-code-block__toggle" onClick={() => setExpanded(value => !value)}>
+      {long && <button type="button" className="md-code-block__toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
         {expanded ? <><ChevronDown size={13} aria-hidden />收起</> : <><ChevronDown size={13} aria-hidden />展开全部 {lines.length} 行</>}
       </button>}
     </div>

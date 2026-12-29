@@ -597,7 +597,7 @@
 .daily-scroll {
   flex: 1;
   min-height: 0;
-  padding-right: 16px;
+  padding-inline: 16px;
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -618,13 +618,13 @@
   position: relative;
 }
 
-.daily-column { padding: 26px 0 36px; }
+.daily-column { box-sizing: border-box; padding: 26px 8px 36px; }
 
 @media (min-width: 981px) {
   .daily-scroll { padding-inline: max(68px, calc((100% - 48rem) / 2)); padding-inline-end: max(32px, calc((100% - 48rem) / 2)); }
   .daily-column, .daily-dock__inner { width: min(48rem, 100%); }
   .daily-scroll-host { position: relative; }
-  .daily-scroll-host > .chat-turn-nav--page { left: 18px; width: 28px; }
+  .daily-scroll-host > .chat-turn-nav--page { left: 22px; width: 28px; }
 }
 @media (max-width: 980px) { .daily-scroll-host > .chat-turn-nav--page { display: none; } }
 

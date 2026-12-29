@@ -473,6 +473,10 @@
   .orca-transcript[data-native-chat-root]:has([data-native-chat-worker-dock]) [data-native-chat-jump-latest] {
     bottom: max(48px, var(--native-chat-worker-jump-lift, 48px));
   }
+  [data-right-drawer='global'] .orca-transcript[data-native-chat-root] [data-native-chat-jump-latest],
+  [data-right-drawer='global'] .orca-transcript[data-native-chat-root]:has([data-native-chat-worker-dock]) [data-native-chat-jump-latest] {
+    bottom: var(--native-chat-global-jump-bottom, 122px);
+  }
 }
 
 /* Container-aware conversation layout degradation (drawer / narrow split / compact panes). */

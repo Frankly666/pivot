@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { isRestrictedCloud } from '../../lib/cloud'
 import { onlineReadyAgents } from '../shell/DesktopStatusBar'
 import { composerModelView } from './composerModels'
@@ -21,6 +21,7 @@ export function useGlobalChatModel({ state, selectedItem, savePreference, todos 
   const [globalModel, setGlobalModel] = useState('')
   const [globalError, setGlobalError] = useState('')
   const [selectedExecutor, setSelectedExecutor] = useState('')
+  const mounted = useRef(true)
   const todo = !selectedItem ? todos?.composer : undefined
   const selectedModel = todo?.model ?? globalModel
   const catalog = composerModelView(state.settings)
@@ -38,11 +39,17 @@ export function useGlobalChatModel({ state, selectedItem, savePreference, todos 
     async save(value: string) {
       if (saving || !state.connected || (value && value !== explicitModel)) return
       setSaving(true); setModelError('')
-      try { await savePreference('model.worker', value || null); selectModel('') }
-      catch { setModelError('执行模型偏好保存失败，请重试') }
-      finally { setSaving(false) }
+      try {
+        await savePreference('model.worker', value || null)
+        if (mounted.current) selectModel('')
+      } catch {
+        if (mounted.current) setModelError('执行模型偏好保存失败，请重试')
+      } finally {
+        if (mounted.current) setSaving(false)
+      }
     },
   } : undefined
+  useEffect(() => () => { mounted.current = false }, [])
   useEffect(() => {
     const initialShared = readSharedGlobalDraft()
     if (initialShared && !drafts.read('global').text) drafts.update('global', { text: initialShared })

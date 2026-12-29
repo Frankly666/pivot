@@ -18,6 +18,7 @@ export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }
   const rootRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<{ edge: Edge; startX: number; startWidth: number; pointerId: number } | null>(null)
   const handleRef = useRef<HTMLDivElement | null>(null)
+  const listenersRef = useRef<{ move: (event: PointerEvent) => void; finish: (event: PointerEvent) => void } | null>(null)
   const rafRef = useRef<number | null>(null)
   const widthRef = useRef(0)
 
@@ -25,8 +26,13 @@ export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }
     const media = window.matchMedia?.('(min-width: 768px)')
     if (!media) return
     const update = () => setDesktop(media.matches)
-    update(); media.addEventListener?.('change', update)
-    return () => media.removeEventListener?.('change', update)
+    update()
+    if (media.addEventListener) media.addEventListener('change', update)
+    else media.addListener?.(update)
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', update)
+      else media.removeListener?.(update)
+    }
   }, [])
 
   const drawer = () => rootRef.current?.closest<HTMLElement>('[data-right-drawer="global"]') ?? null
@@ -42,20 +48,28 @@ export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }
     widthRef.current = next
     node.style.setProperty('--global-stage-width', `${next}px`)
     node.dataset.stageWide = next >= 940 ? 'true' : 'false'
+    handleRef.current?.setAttribute('aria-valuenow', String(next))
+  }
+  const removeListeners = () => {
+    const listeners = listenersRef.current
+    if (!listeners) return
+    window.removeEventListener('pointermove', listeners.move)
+    window.removeEventListener('pointerup', listeners.finish)
+    window.removeEventListener('pointercancel', listeners.finish)
+    listenersRef.current = null
   }
   const finish = (event?: Event) => {
     const frame = frameRef.current
-    const node = drawer()
-    if (!frame || !node) return
-    const target = event?.currentTarget
-    if (target instanceof HTMLElement) {
-      target.removeEventListener('pointermove', move)
-      if (target.hasPointerCapture?.(frame.pointerId)) target.releasePointerCapture(frame.pointerId)
-    }
+    if (!frame) return
+    removeListeners()
+    const target = handleRef.current ?? (event?.currentTarget instanceof HTMLElement ? event.currentTarget : null)
+    if (target?.hasPointerCapture?.(frame.pointerId)) target.releasePointerCapture(frame.pointerId)
     handleRef.current = null
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
     frameRef.current = null
+    const node = drawer()
+    if (!node) return
     node.removeAttribute('data-resizing')
     if (widthRef.current) { const pref = { mode: 'custom' as const, customWidth: widthRef.current }; writeStageWidthPref(pref); onChange?.(pref) }
   }
@@ -64,7 +78,9 @@ export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }
     if (!node) return
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
+    removeListeners()
     frameRef.current = null
+    handleRef.current = null
     node.removeAttribute('data-resizing')
     node.style.setProperty('--global-stage-width', `${resolveStageWidthPx({ mode: 'standard' }, viewportWidth ?? window.innerWidth, sidebarWidth)}px`)
     node.dataset.stageWide = 'false'
@@ -86,29 +102,32 @@ export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }
     handleRef.current = event.currentTarget
     widthRef.current = frameRef.current.startWidth
     node.dataset.resizing = 'true'
-    event.currentTarget.addEventListener('pointermove', move)
-    event.currentTarget.addEventListener('pointerup', finish, { once: true })
-    event.currentTarget.addEventListener('pointercancel', finish, { once: true })
+    const listeners = { move: (next: PointerEvent) => move(next), finish: (next: PointerEvent) => finish(next) }
+    listenersRef.current = listeners
+    window.addEventListener('pointermove', listeners.move)
+    window.addEventListener('pointerup', listeners.finish, { once: true })
+    window.addEventListener('pointercancel', listeners.finish, { once: true })
   }
   useEffect(() => () => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-    if (handleRef.current) {
-      handleRef.current.removeEventListener('pointermove', move)
-      handleRef.current.removeEventListener('pointerup', finish)
-      handleRef.current.removeEventListener('pointercancel', finish)
-      handleRef.current = null
-    }
+    removeListeners()
+    if (handleRef.current && frameRef.current && handleRef.current.hasPointerCapture?.(frameRef.current.pointerId)) handleRef.current.releasePointerCapture(frameRef.current.pointerId)
+    handleRef.current = null
+    frameRef.current = null
     const node = drawer(); node?.removeAttribute('data-resizing')
   }, [])
   if (!desktop) return null
+  const minimum = clampStageWidthPx(560, viewportWidth ?? window.innerWidth, sidebarWidth)
+  const maximum = clampStageWidthPx(Number.MAX_SAFE_INTEGER, viewportWidth ?? window.innerWidth, sidebarWidth)
+  const value = currentWidth()
   return <div ref={rootRef} className="global-stage-resize" aria-hidden="false">
     {(['left', 'right'] as const).map(edge => <div key={edge} className={`global-stage-resize__edge global-stage-resize__edge--${edge}`}
-      role="separator" aria-orientation="vertical" aria-label="拖动调节对话宽度" tabIndex={0}
+      role="separator" aria-orientation="vertical" aria-label="拖动调节对话宽度" aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={value} aria-valuetext={`${value} 像素`} tabIndex={0}
       data-global-stage-resize={edge} onPointerDown={event => start(edge, event)}
       onDoubleClick={reset} onKeyDown={event => {
         if (event.key === 'Enter' || event.key === 'Home') { event.preventDefault(); reset(); return }
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-        event.preventDefault(); const next = currentWidth() + (event.key === 'ArrowRight' ? 24 : -24); applyWidth(next)
+        event.preventDefault(); const next = currentWidth() + (event.key === 'ArrowRight' ? 24 : -24); applyWidth(next); event.currentTarget.setAttribute('aria-valuenow', String(currentWidth()))
         const pref = { mode: 'custom' as const, customWidth: widthRef.current }; writeStageWidthPref(pref); onChange?.(pref)
       }}><span className="global-stage-resize__grip" aria-hidden="true" /></div>)}
   </div>
