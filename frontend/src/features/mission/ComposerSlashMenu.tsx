@@ -1,18 +1,50 @@
-import { BookOpen, Clock3, CornerDownLeft } from 'lucide-react'
+import { BookOpen, Clock3, CornerDownLeft, ListTodo, Settings2, Terminal, Wrench } from 'lucide-react'
 
 export interface SlashOption {
-  readonly id: 'skill' | 'schedule'
+  readonly id: 'skill' | 'schedule' | 'config' | 'status' | 'tasks' | 'install'
   readonly command: string
   readonly insert: string
   readonly title: string
   readonly description: string
 }
 
-export function getSlashOptions(draft: string, canPackage: boolean, canSchedule: boolean): readonly SlashOption[] {
+const DAILY_CODEX_COMMANDS: readonly SlashOption[] = [
+  {
+    id: 'config',
+    command: '/config',
+    insert: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent、在线执行机和工作区，并给出可确认的配置建议。',
+    title: '一键诊断配置',
+    description: '检查主脑模型、Agent、执行机与能力库并给出确认卡',
+  },
+  {
+    id: 'status',
+    command: '/status',
+    insert: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并简洁汇报。',
+    title: '检查机器环境',
+    description: '运行命令核对工作区目录、运行时与官方 CLI 版本',
+  },
+  {
+    id: 'tasks',
+    command: '/tasks',
+    insert: '列出当前看板上的任务状态，帮我总结优先级和下一步建议。',
+    title: '查看看板任务',
+    description: '读取当前任务列表并梳理待处理事项',
+  },
+  {
+    id: 'install',
+    command: '/install',
+    insert: '检查本机尚未安装的官方 Agent CLI（Claude Code / Codex / Gemini / OpenCode / Goose），给出可直接执行的安装或启用步骤。',
+    title: '安装官方 Agent',
+    description: '检测缺失 CLI 并协助在机器上完成安装与验证',
+  },
+]
+
+export function getSlashOptions(draft: string, canPackage: boolean, canSchedule: boolean, dailyCodex = false): readonly SlashOption[] {
   const trimmed = draft.trimStart()
   if (!trimmed.startsWith('/') || /\s/.test(trimmed)) return []
   const needle = trimmed.slice(1).toLowerCase()
   const all: SlashOption[] = []
+  if (dailyCodex) all.push(...DAILY_CODEX_COMMANDS)
   if (canPackage) {
     all.push({
       id: 'skill',
@@ -37,6 +69,15 @@ export function getSlashOptions(draft: string, canPackage: boolean, canSchedule:
     || (item.id === 'schedule' && 'schedule'.startsWith(needle))
     || item.title.includes(needle),
   )
+}
+
+function slashIcon(id: SlashOption['id']) {
+  if (id === 'skill') return <BookOpen size={15} strokeWidth={1.6} />
+  if (id === 'schedule') return <Clock3 size={15} strokeWidth={1.6} />
+  if (id === 'config') return <Settings2 size={15} strokeWidth={1.6} />
+  if (id === 'status') return <Terminal size={15} strokeWidth={1.6} />
+  if (id === 'tasks') return <ListTodo size={15} strokeWidth={1.6} />
+  return <Wrench size={15} strokeWidth={1.6} />
 }
 
 export function ComposerSlashMenu({
@@ -71,7 +112,7 @@ export function ComposerSlashMenu({
             onClick={() => onSelect(option)}
           >
             <span className="composer-slash-item__icon" aria-hidden="true">
-              {option.id === 'skill' ? <BookOpen size={15} strokeWidth={1.6} /> : <Clock3 size={15} strokeWidth={1.6} />}
+              {slashIcon(option.id)}
             </span>
             <span className="composer-slash-item__body">
               <span className="composer-slash-item__top">

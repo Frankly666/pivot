@@ -266,7 +266,8 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const dragDepth = useRef(0)
   const [slashIndex, setSlashIndex] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
-  const slashOptions = slashDismissed ? [] : getSlashOptions(draft, canPackage, canSchedule)
+  const dailyCodex = !!composer?.daily && !isRestrictedCloud()
+  const slashOptions = slashDismissed ? [] : getSlashOptions(draft, canPackage, canSchedule, dailyCodex)
   const activeSlash = slashOptions.length ? Math.min(slashIndex, slashOptions.length - 1) : 0
   useEffect(() => { setSlashDismissed(false); setSlashIndex(0) }, [draft])
   const restoreFrame = useRef<number | null>(null)
@@ -578,11 +579,11 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
                         aria-label="停止当前回合" title="停止当前回合" aria-busy={stopping} disabled={offline || stopping} onClick={() => void stop()}>
                         <Square aria-hidden size={11} fill="currentColor" />
                       </button>}
-                      <button type="button" aria-label={isPrivate ? '核对私有草稿' : intent !== null ? '预览定时计划' : command === null ? '发送' : '沉淀为技能'}
+                      {!(working && onStop && !hasContent && command === null && intent === null) && <button type="button" aria-label={isPrivate ? '核对私有草稿' : intent !== null ? '预览定时计划' : command === null ? '发送' : '沉淀为技能'}
                         data-skill-command={command === null ? undefined : ''} disabled={intent !== null ? scheduleBlocked : command === null ? sendDisabled : !canPackage}
                         onMouseDown={event => event.preventDefault()} onClick={event => { if (!(event.detail > 1)) void send() }}>
                         {intent !== null ? <Clock3 aria-hidden size={16} strokeWidth={1.75} /> : command === null ? <ArrowUp aria-hidden size={17} strokeWidth={2} /> : <BookOpen aria-hidden size={16} strokeWidth={1.75} />}
-                      </button>
+                      </button>}
                     </div>
                   } />
               </div>

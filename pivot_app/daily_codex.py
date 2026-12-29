@@ -25,20 +25,12 @@ from pivot_ledger.turn_commit import TurnCommit
 from pivot_loop import Tool, ToolCtx, ToolResult, run_turn
 
 _IGNORED_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv"})
-_FORBIDDEN_NAMES = frozenset({
-    "owner.key", "console.key", "gateway.key", "postgres.key",
-    "enrollment.json", "worker.toml", "shadow",
-})
+_FORBIDDEN_NAMES = frozenset({"owner.key", "console.key", "gateway.key", "postgres.key", "enrollment.json", "worker.toml", "shadow"})
 _FORBIDDEN_PREFIXES = ("/srv/pivot-prod/state", "/var/lib/pivot2-agent", "/etc/shadow")
 _BLOCKED_CMD_RE = re.compile(
-    r"(rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(\s|$|\*)"
-    r"|\bmkfs\b|\b(shutdown|reboot|halt|poweroff)\b"
-    r"|dd\s+.*of=/dev/|:\(\)\s*\{"
-    r"|(owner|console|gateway|postgres)\.key"
-    r"|/srv/pivot-prod/state|pivot2-agent/env"
-    r"|enrollment\.json|worker\.toml)",
-    re.IGNORECASE,
-)
+    r"(rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(\s|$|\*)|\bmkfs\b|\b(shutdown|reboot|halt|poweroff)\b"
+    r"|dd\s+.*of=/dev/|:\(\)\s*\{|(owner|console|gateway|postgres)\.key"
+    r"|/srv/pivot-prod/state|pivot2-agent/env|enrollment\.json|worker\.toml)", re.IGNORECASE)
 _MODEL_OUT_LIMIT, _BLOCK_OUT_LIMIT = 12_000, 4_000
 
 
@@ -131,15 +123,8 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _record(runs: list[dict[str, Any]], kind: str, label: str, ok: bool, started: float, **fields: Any) -> None:
-    item = {
-        "id": f"tr_{len(runs) + 1}",
-        "kind": kind,
-        "label": label,
-        "ok": ok,
-        "duration_ms": int((time.monotonic() - started) * 1000),
-        **{k: v for k, v in fields.items() if v is not None},
-    }
-    runs.append(item)
+    runs.append({"id": f"tr_{len(runs) + 1}", "kind": kind, "label": label, "ok": ok,
+                 "duration_ms": int((time.monotonic() - started) * 1000), **{k: v for k, v in fields.items() if v is not None}})
 
 
 def _exec_shell(workspace: Path, inp: RunCommandInput, cancel: asyncio.Event | None) -> tuple[bool, int | None, str, str]:
@@ -283,10 +268,19 @@ def _codex_label(name: str, data: dict[str, Any] | None, *, done: bool = False, 
 
 
 def _file_tools(workspace: Path, cancel: asyncio.Event | None, runs: list[dict[str, Any]]) -> list[Tool]:
-    def cmd_tool(_c: ToolCtx, inp: RunCommandInput) -> ToolResult:
+    def _run_tool(kind: str, label_err: str, fn, *args, **meta_err) -> ToolResult:
         t0 = time.monotonic()
         try:
-            ok, code, cwd, out = _exec_shell(workspace, inp, cancel)
+            label, payload, fields = fn(*args)
+        except Exception as exc:
+            _record(runs, kind, label_err, False, t0, **{**meta_err, "summary": str(exc)})
+            return ToolResult(str(exc), is_error=True)
+        _record(runs, kind, label, True, t0, **fields)
+        return ToolResult(payload)
+
+    def cmd_tool(_c: ToolCtx, inp: RunCommandInput) -> ToolResult:
+        t0 = time.monotonic()
+        try: ok, code, cwd, out = _exec_shell(workspace, inp, cancel)
         except Exception as exc:
             _record(runs, "command", "运行命令失败", False, t0, command=inp.command, output=_clip(str(exc), _BLOCK_OUT_LIMIT))
             return ToolResult(str(exc), is_error=True)
@@ -295,44 +289,20 @@ def _file_tools(workspace: Path, cancel: asyncio.Event | None, runs: list[dict[s
         return ToolResult(f"[cwd={cwd} exit={code}]\n{_clip(out, _MODEL_OUT_LIMIT)}", is_error=not ok)
 
     def read_tool(_c: ToolCtx, inp: ReadFileInput) -> ToolResult:
-        t0 = time.monotonic()
-        try:
-            path, content = _read_file_lines(workspace, inp)
-        except Exception as exc:
-            _record(runs, "read_file", f"读取失败：{inp.path}", False, t0, path=inp.path, summary=str(exc))
-            return ToolResult(str(exc), is_error=True)
-        _record(runs, "read_file", f"读取 {Path(path).name}", True, t0, path=path, summary=f"第 {inp.start_line}–{inp.end_line} 行")
-        return ToolResult(content)
+        return _run_tool("read_file", f"读取失败：{inp.path}",
+                         lambda: (lambda p, c: (f"读取 {Path(p).name}", c, {"path": p, "summary": f"第 {inp.start_line}–{inp.end_line} 行"}))(*_read_file_lines(workspace, inp)), path=inp.path)
 
     def write_tool(_c: ToolCtx, inp: WriteFileInput) -> ToolResult:
-        t0 = time.monotonic()
-        try:
-            path, size = _write_file_content(workspace, inp)
-        except Exception as exc:
-            _record(runs, "write_file", f"写入失败：{inp.path}", False, t0, path=inp.path, summary=str(exc))
-            return ToolResult(str(exc), is_error=True)
-        _record(runs, "write_file", f"写入 {Path(path).name}", True, t0, path=path, summary=f"{inp.mode} · {size} B")
-        return ToolResult(f"已写入 {path}（{size} 字节）。")
+        return _run_tool("write_file", f"写入失败：{inp.path}",
+                         lambda: (lambda p, s: (f"写入 {Path(p).name}", f"已写入 {p}（{s} 字节）。", {"path": p, "summary": f"{inp.mode} · {s} B"}))(*_write_file_content(workspace, inp)), path=inp.path)
 
     def list_tool(_c: ToolCtx, inp: ListFilesInput) -> ToolResult:
-        t0 = time.monotonic()
-        try:
-            base, entries = _list_dir(workspace, inp)
-        except Exception as exc:
-            _record(runs, "list_files", f"列出失败：{inp.path}", False, t0, path=inp.path, summary=str(exc))
-            return ToolResult(str(exc), is_error=True)
-        _record(runs, "list_files", f"列出 {Path(base).name}", True, t0, path=base, summary=f"{len(entries)} 项")
-        return ToolResult("\n".join(entries) or "（空目录）")
+        return _run_tool("list_files", f"列出失败：{inp.path}",
+                         lambda: (lambda b, e: (f"列出 {Path(b).name}", "\n".join(e) or "（空目录）", {"path": b, "summary": f"{len(e)} 项"}))(*_list_dir(workspace, inp)), path=inp.path)
 
     def search_tool(_c: ToolCtx, inp: SearchFilesInput) -> ToolResult:
-        t0 = time.monotonic()
-        try:
-            hits = _search_dir(workspace, inp)
-        except Exception as exc:
-            _record(runs, "search", f"搜索失败：{inp.query}", False, t0, summary=str(exc))
-            return ToolResult(str(exc), is_error=True)
-        _record(runs, "search", f"搜索「{inp.query}」", True, t0, path=inp.path, summary=f"{len(hits)} 处匹配")
-        return ToolResult("\n".join(hits) or "（无匹配）")
+        return _run_tool("search", f"搜索失败：{inp.query}",
+                         lambda: (lambda h: (f"搜索「{inp.query}」", "\n".join(h) or "（无匹配）", {"path": inp.path, "summary": f"{len(h)} 处匹配"}))(_search_dir(workspace, inp)))
 
     return [
         Tool("run_command", "在执行机上运行 bash 命令（默认工作区 cwd，禁止读取密钥）。", RunCommandInput, cmd_tool),
@@ -366,7 +336,8 @@ def _ops_tools(ctx: dict[str, Any], runs: list[dict[str, Any]], traces: list[dic
         if err or proposal is None:
             return ToolResult(err or "无效提议", is_error=True)
         proposals.append(proposal)
-        return ToolResult(json.dumps({"queued": True, "proposal_id": proposal["id"], "title": proposal["title"]}, ensure_ascii=False))
+        return ToolResult(json.dumps({"queued": True, "proposal_id": proposal["id"], "title": proposal["title"],
+                                      "note": "变更确认卡已生成（尚未生效，需用户点击「应用变更」）。请立即用中文向用户总结并结束本轮，切勿重复检查或提议。"}, ensure_ascii=False))
 
     return [
         Tool("manage_tasks", "查看当前看板任务列表，或创建并派发新任务。", ManageTasksInput, task_tool),
@@ -393,31 +364,72 @@ def _codex_transcript(ctx: dict[str, Any], message: Any) -> list[dict[str, Any]]
     return [*transcript, {"role": "user", "content": [*content.blocks, {"type": "text", "text": prompt}]}]
 
 
-async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attempt: int):
-    ctx = {
-        "ledger": runner._ledger, "settings": runner._settings, "catalog": runner._catalog,
-        "plugins": runner._plugins, "bus": runner._bus, "local_worker": getattr(runner, "_local_worker", None),
-    }
-    workspace = resolve_workspace(runner._settings)
-    system = (
+def _codex_system(workspace: Path) -> str:
+    return (
         f"你是 Pivot 的 Codex 级工作与机器助手。当前默认工作区：{workspace}。\n"
         "你可以直接调用 run_command 在机器上运行命令，用 read_file/write_file/list_files/search_files "
         "读写工作区文件、处理办公与开发任务，用 manage_tasks 查看或创建看板任务，"
         "用 inspect_pivot_config 检查主脑模型、全部 7 个官方 Agent（含 Gemini/OpenCode/Goose ACP）、节点与能力库，"
         "需要修改 Pivot 系统配置时用 propose_config_change 生成可确认变更卡。\n"
-        "原则：先调用工具查看或执行真实结果，再简洁用中文汇报；不要编造输出或声称未执行的操作已完成。"
+        "规则：\n"
+        "1. 始终使用自然简体中文回复与说明，严禁输出英文开场白（如 I'll inspect...）。\n"
+        "2. 只调用当前问题真正需要的工具：若用户询问 Pivot 模型、执行器、节点或能力配置，直接调用 inspect_pivot_config 即可，不要无故列出或搜索 /srv/workspace；只有在需要读写工作区文件或检查本机环境时才调用文件/命令工具。\n"
+        "3. 调用 propose_config_change 返回 queued: true 后，变更不会立即生效（需用户点击卡片确认），此时必须立即用中文总结建议并结束本轮，切勿再次检查或重复提议。\n"
+        "4. 先查看真实结果再汇报；不要编造输出或声称未执行的操作已完成。"
     )
+
+
+async def _finalize_codex_reply(stream: Any, system: str, runs: list[dict[str, Any]],
+                                traces: list[dict[str, Any]], proposals: list[dict[str, Any]]) -> str:
+    summary = {
+        "tool_runs": [{"kind": r.get("kind"), "label": r.get("label"), "ok": r.get("ok"),
+                       "command": r.get("command"), "summary": r.get("summary")} for r in runs[-10:]],
+        "traces": [t.get("label") for t in traces[-6:]],
+        "proposals": [{"title": p.get("title"), "summary": p.get("summary")} for p in proposals],
+    }
+    prompt = (
+        "工具调用已达本轮上限，请不再调用任何工具，直接基于以下真实执行记录用简洁简体中文总结结果与下一步建议：\n"
+        + json.dumps(summary, ensure_ascii=False)
+    )
+    chunks: list[str] = []
+    try:
+        async for ev in stream(system, [{"role": "user", "content": prompt}], []):
+            kind = ev.get("kind") if isinstance(ev, dict) else getattr(ev, "kind", "")
+            if kind == "text_delta":
+                chunks.append(str(ev.get("text") if isinstance(ev, dict) else getattr(ev, "text", "")))
+    except Exception:
+        chunks.clear()
+    text = "".join(chunks).strip()
+    if text:
+        return text
+    if proposals:
+        titles = "、".join(str(p.get("title") or "配置变更") for p in proposals)
+        return f"已完成检查并生成待确认变更卡：{titles}。请核对卡片后点击「应用变更」。"
+    if runs or traces:
+        return f"已完成 {len(runs)} 项操作与 {len(traces)} 项配置检查，详情见上方记录。"
+    return "本轮工具调用较多，已为你收束，请补充更具体的目标后重试。"
+
+
+async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attempt: int):
+    started_at = time.monotonic()
+    ctx = {
+        "ledger": runner._ledger, "settings": runner._settings, "catalog": runner._catalog,
+        "plugins": runner._plugins, "bus": runner._bus, "local_worker": getattr(runner, "_local_worker", None),
+    }
+    workspace = resolve_workspace(runner._settings)
+    system = _codex_system(workspace)
     runs, traces, proposals, audit = [], [], [], []
     cancel = runner._aborts.setdefault(message.turn_id, asyncio.Event())
     live = _DailyLiveEmitter(runner._bus, message.session_id, message.turn_id, "codex", label_fn=_codex_label)
     live.publish("connecting", "正在连接模型并分析需求…", force=True)
-    parts, usage = [], {}
+    parts, usage, overflow = [], {}, False
     async for ev in run_turn(system, _codex_transcript(ctx, message),
                              _codex_tools(ctx, workspace, cancel, runs, traces, proposals),
-                             stream, cancel_event=cancel, max_rounds=12, on_live=live.on_live):
+                             stream, cancel_event=cancel, max_rounds=14, on_live=live.on_live):
         if ev.kind == "text_delta" and ev.text:
             parts.append(ev.text)
         elif ev.kind == "tool_start":
+            parts.clear()
             audit.append({"name": ev.tool_name})
             live.tool_start(ev)
         elif ev.kind == "tool_end":
@@ -429,9 +441,15 @@ async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attem
         elif ev.kind == "error":
             if cancel.is_set() or ev.error == "aborted":
                 return TurnCommit(message.turn_id, owner, attempt, "本回合已停止。", stopped=True), usage, None
+            if ev.error == "max_rounds_exceeded":
+                overflow = True
+                break
             raise RuntimeError(ev.error)
     live.flush_text()
-    reply = "".join(parts).strip() or ("已完成操作，详情见上方记录。" if runs or proposals else "已完成检查。")
-    blocks = ([{"kind": "tool_runs", "items": runs}] if runs else []) + ([{"kind": "config_trace", "items": traces}] if traces else []) + proposals
+    reply = (await _finalize_codex_reply(stream, system, runs, traces, proposals)) if overflow else (
+        "".join(parts).strip() or ("已生成配置变更卡，请核对后点击「应用变更」。" if proposals else "已完成操作，详情见上方记录。" if runs else "已完成检查。")
+    )
+    meta = [{"kind": "turn_meta", "worked_seconds": max(0, int(time.monotonic() - started_at))}]
+    blocks = meta + ([{"kind": "tool_runs", "items": runs}] if runs else []) + ([{"kind": "config_trace", "items": traces}] if traces else []) + proposals
     reasoning = {"kind": "reasoning", "text": "".join(live.thinking), "duration_ms": live.duration_ms} if live.thinking else None
     return TurnCommit(message.turn_id, owner, attempt, reply, tool_calls=audit, daily_blocks=blocks), usage, reasoning

@@ -19,11 +19,14 @@
   border-bottom: 1px solid var(--p2-divider);
 }
 .sa41-shell[data-pivot-shell] .mc-panel__header h2 {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--p2-ink);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -.01em;
 }
+.sa41-shell[data-pivot-shell] .mc-panel__header .mc-work-options { margin-inline-start: 0; }
 .sa41-shell[data-pivot-shell] .mc-panel__body {
   padding: 10px 8px 16px;
 }

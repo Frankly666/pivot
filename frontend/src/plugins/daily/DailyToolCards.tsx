@@ -82,6 +82,24 @@ function ToolRunEntry({ item }: { readonly item: ToolRunItem }) {
   )
 }
 
+function summarizeToolRuns(items: readonly ToolRunItem[]): string {
+  const counts = new Map<ToolRunItem['kind'], number>()
+  for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
+  const parts: string[] = []
+  const push = (kind: ToolRunItem['kind'], text: (n: number) => string) => {
+    const n = counts.get(kind) ?? 0
+    if (n > 0) parts.push(text(n))
+  }
+  push('command', n => `运行 ${n} 条命令`)
+  push('read_file', n => `读取 ${n} 个文件`)
+  push('write_file', n => `写入 ${n} 个文件`)
+  push('list_files', n => `查看 ${n} 个目录`)
+  push('search', n => `搜索 ${n} 次`)
+  push('tasks', n => `操作 ${n} 次任务`)
+  push('config', n => `检查 ${n} 项配置`)
+  return parts.join(' · ') || `执行 ${items.length} 项操作`
+}
+
 export function ToolRunsRow({ block }: { readonly block: ToolRunsBlock }) {
   const items = block.items
   const hasErrors = items.some(item => !item.ok)
@@ -90,7 +108,7 @@ export function ToolRunsRow({ block }: { readonly block: ToolRunsBlock }) {
   const [open, setOpen] = useState(hasErrors || cmdCount <= 2)
   const listId = useId()
   if (!items.length) return null
-  const preview = cmdCount > 0 ? `含 ${cmdCount} 条命令` : items[0]?.label ?? ''
+  const headline = summarizeToolRuns(items)
   const totalDur = formatDuration(totalMs)
   return (
     <div className="daily-tools" data-daily-tools={items.length} data-has-error={hasErrors || undefined}>
@@ -103,8 +121,7 @@ export function ToolRunsRow({ block }: { readonly block: ToolRunsBlock }) {
       >
         <Terminal size={12} aria-hidden />
         <span>
-          {hasErrors ? `执行 ${items.length} 项操作（含失败）` : `已执行 ${items.length} 项操作`}
-          {preview ? ` · ${preview}` : ''}
+          {hasErrors ? `${headline}（含失败）` : headline}
           {totalDur ? ` · ${totalDur}` : ''}
         </span>
         {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}

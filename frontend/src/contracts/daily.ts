@@ -19,6 +19,11 @@ export interface ToolRunsBlock {
   items: ToolRunItem[]
 }
 
+export interface TurnMetaBlock {
+  kind: 'turn_meta'
+  worked_seconds: number
+}
+
 export interface ConfigTraceBlock {
   kind: 'config_trace'
   items: { tool: string; label: string }[]

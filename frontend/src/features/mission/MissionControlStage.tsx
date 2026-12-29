@@ -5,6 +5,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { Inbox, LoaderCircle, Plus, RefreshCw, WifiOff, X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
+import { tabState } from '../../lib/prefs'
 import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
 import { MissionBoardColumn } from './MissionBoardColumn'
@@ -95,6 +96,13 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const shortcutNav = useRef<HTMLElement>(null)
   const [shortcutPill, setShortcutPill] = useState<{ x: number; width: number; active: boolean }>({ x: 0, width: 0, active: false })
   // SA-41 kernel mapping: Multica view rows → Pivot filters / missionCounts / board projection.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => tabState.getItem('pivot.work.sidebar.fold') === '1')
+  const toggleSidebar = useCallback(() => setSidebarCollapsed((current) => {
+    const next = !current
+    tabState.setItem('pivot.work.sidebar.fold', next ? '1' : '0')
+    return next
+  }), [])
+  const effectiveSidebarVisible = sidebarVisible && !sidebarCollapsed
   const [viewsOpen, setViewsOpen] = useState(true)
   const [activeView, setActiveView] = useState<WorkViewKey>('all_issues')
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
@@ -437,15 +445,17 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel
         viewsOpen={viewsOpen}
-        onOpenSearch={sidebarVisible && openSearch ? launchSearch : undefined}
-        workOptions={sidebarVisible ? workOptions : undefined}
+        collapsed={sidebarVisible && sidebarCollapsed}
+        onToggleCollapse={sidebarVisible ? toggleSidebar : undefined}
+        onOpenSearch={effectiveSidebarVisible && openSearch ? launchSearch : undefined}
+        workOptions={effectiveSidebarVisible ? workOptions : undefined}
         onOpenDispatch={openFullDispatch}
         onViewsOpenChange={setViewsOpen}
         mobileOpen={panel.open}
         onCloseMobile={panel.dismiss}
         connected={view.connected}
         initialLoading={initialSnapshot === 'loading'}
-        onSendMessage={sidebarVisible ? undefined : dispatch.sendMessage}
+        onSendMessage={effectiveSidebarVisible ? undefined : dispatch.sendMessage}
         items={view.items}
         counts={boardCounts}
         projection={proj}
@@ -482,10 +492,12 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
               <span>{dispatchLabel}</span>
             </button>
           }
-          viewPickerAvailable={!sidebarVisible || !viewsOpen || !!activeProjectId}
+          viewPickerAvailable={!effectiveSidebarVisible || !viewsOpen || !!activeProjectId}
           onOpenPanel={panel.show}
           panelOpen={panel.open}
-          sidebarVisible={sidebarVisible}
+          sidebarVisible={effectiveSidebarVisible}
+          sidebarCollapsed={sidebarVisible && sidebarCollapsed}
+          onToggleSidebar={sidebarVisible ? toggleSidebar : undefined}
           onOpenSearch={openSearch ? launchSearch : undefined}
           title={activeProjectId?.replace(/^project:/, '') ?? (activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label)}
           counts={boardCounts}
@@ -641,7 +653,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
             </BoardTransitions>
           </div>
         </div>
-        {sidebarVisible && dispatch.sendMessage && (
+        {effectiveSidebarVisible && dispatch.sendMessage && (
           <div className="board-float-dispatch" data-float-dispatch>
             <QuickDispatch
               compact

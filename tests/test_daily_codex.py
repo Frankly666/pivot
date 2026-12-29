@@ -139,6 +139,53 @@ def test_codex_security_boundaries_and_sanitized_env(tmp_path):
     assert env["HOME"] == str(tmp_path)
 
 
+def test_codex_overflow_gracefully_finalizes_and_strips_pre_tool_filler(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    thread = f"{API}/daily/{uuid.uuid4()}"
+    calls = 0
+
+    async def stream(_system, _messages, tools):
+        nonlocal calls
+        calls += 1
+        if not tools:
+            yield StreamEvent(kind="text_delta", text="已根据执行记录汇总变更建议。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+            return
+        if calls == 1:
+            yield StreamEvent(kind="text_delta", text="I'll inspect the config first")
+            yield StreamEvent(kind="tool_use", tool_call_id="tc_1", tool_name="inspect_pivot_config", tool_input={"focus": "executors"})
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        elif calls == 2:
+            yield StreamEvent(kind="tool_use", tool_call_id="tc_2", tool_name="propose_config_change", tool_input={
+                "action": "update_executor_profile",
+                "executor_class": "claude-code",
+                "effort": "high",
+                "reason": "提高分析质量",
+            })
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        else:
+            yield StreamEvent(kind="tool_use", tool_call_id=f"tc_{calls}", tool_name="list_files", tool_input={"path": "."})
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        res = client.post(thread, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "优化 claude-code 配置",
+            "mode": "codex",
+        })
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        user_row, assistant = rows[0], rows[-1]
+        assert user_row["status"] == "done" and assistant["status"] == "done"
+        assert "I'll inspect" not in assistant["text"]
+        assert "已根据执行记录汇总变更建议" in assistant["text"]
+        kinds = [b.get("kind") for b in assistant["blocks"]]
+        assert "turn_meta" in kinds and "tool_runs" in kinds and "config_trace" in kinds and "config_proposal" in kinds
+        meta = next(b for b in assistant["blocks"] if b.get("kind") == "turn_meta")
+        assert isinstance(meta.get("worked_seconds"), int) and meta["worked_seconds"] >= 0
+
+
 def test_cloud_routes_allow_daily_write_only_on_owner_workbench():
     tid = str(uuid.uuid4())
     for path in (f"/api/v1/user/daily/{tid}", f"/api/v1/user/daily/{tid}/stop", f"/api/v1/user/daily/{tid}/attachments"):

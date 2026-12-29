@@ -1,7 +1,7 @@
 from __future__ import annotations
 import asyncio, hashlib, json, logging, time, uuid
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from pivot_app.api.capability_routes import _library
 from pivot_app.api.executors import _profile_payload, detect_local
@@ -133,11 +133,13 @@ class _DailyLiveEmitter:
             elif ev.kind == "thinking_duration" and ev.thinking_duration_ms is not None: self.duration_ms = ev.thinking_duration_ms
         except Exception: _LOG.warning("Failed to publish live daily event for turn %s", self._tid, exc_info=True)
     def tool_start(self, ev):
-        call_id = ev.tool_call_id or f"step_{len(self.steps) + 1}"
-        self._started[call_id] = time.monotonic()
-        self._inputs[call_id] = dict(ev.tool_input or {})
-        label = self._label_fn(ev.tool_name, self._inputs[call_id])
-        self.steps.append({"id": call_id, "tool": ev.tool_name, "label": label, "status": "running"})
+        cid = ev.tool_call_id or f"step_{len(self.steps) + 1}"
+        self._started[cid], self._inputs[cid] = time.monotonic(), dict(ev.tool_input or {})
+        if self._live_parts:
+            self._live_parts.clear()
+            self._bus.publish("daily_text", {"turn_id": self._tid, "text": ""}, session_id=self._sid, channel="web")
+        label = self._label_fn(ev.tool_name, self._inputs[cid])
+        self.steps.append({"id": cid, "tool": ev.tool_name, "label": label, "status": "running"})
         self.publish("tool_running", label, force=True)
     def tool_end(self, ev):
         call_id, failed = ev.tool_call_id or "", bool(ev.result and ev.result.is_error)
@@ -163,8 +165,7 @@ async def answer_config(runner, message, stream, owner, attempt, mode: Literal["
         cancel_event=cancel, max_rounds=4, on_live=live.on_live, ):
         if ev.kind == "text_delta" and ev.text: parts.append(ev.text)
         elif ev.kind == "tool_start":
-            audit.append({"name": ev.tool_name})
-            live.tool_start(ev)
+            parts.clear(); audit.append({"name": ev.tool_name}); live.tool_start(ev)
         elif ev.kind == "tool_end": live.tool_end(ev)
         elif ev.kind == "thinking_duration" and ev.thinking_duration_ms is not None: live.duration_ms = ev.thinking_duration_ms
         elif ev.kind == "turn_end": usage, parts = ev.usage, parts or ([ev.text] if ev.text else [])

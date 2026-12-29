@@ -23,7 +23,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
 import {
   Archive, CircleCheck, CircleDot, FolderKanban, Inbox, LayoutGrid,
   Ellipsis, StickyNote,
-  Check, ChevronDown, PanelLeft, Search, X,
+  Check, ChevronDown, PanelLeft, PanelLeftClose, Search, X,
 } from 'lucide-react'
 import { Conversation, WorkBoard } from '../../ui/RailIcons'
 import type { WorkItemDto } from '../../contracts/api'
@@ -260,6 +260,8 @@ function relativeTime(iso: string, now: number): string {
 export interface WorkPanelProps {
   readonly viewsOpen?: boolean
   readonly onViewsOpenChange?: (open: boolean) => void
+  readonly collapsed?: boolean
+  readonly onToggleCollapse?: () => void
   readonly mobileOpen?: boolean
   readonly onCloseMobile?: () => void
   readonly onOpenSearch?: (trigger: HTMLButtonElement) => void
@@ -284,6 +286,7 @@ export interface WorkPanelProps {
 /** Work views and projects share the panel above quick dispatch. */
 export const WorkPanel = memo(function WorkPanel({
   items, counts, activeView, onSelectView, activeProjectId, onSelectProject, viewsOpen = true, onViewsOpenChange,
+  collapsed = false, onToggleCollapse,
   onOpenDetail, peekedId, mission, connected, initialLoading, onSendMessage, now = Date.now(), mobileOpen, onCloseMobile,
   onOpenSearch, onOpenDispatch, workOptions,
 }: WorkPanelProps) {
@@ -292,13 +295,23 @@ export const WorkPanel = memo(function WorkPanel({
   const projects = workProjects(items)
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
   const shortcut = searchShortcutLabel()
+  const isCollapsed = collapsed && !mobileOpen
   return (
-    <aside className="mc-panel" data-mc="sidebar" data-state="expanded" aria-label="工作" id="work-panel"
+    <aside className="mc-panel" data-mc="sidebar" data-state={isCollapsed ? 'collapsed' : 'expanded'}
+      aria-hidden={isCollapsed ? true : undefined} inert={isCollapsed ? true : undefined}
+      aria-label="工作" id="work-panel"
       onKeyDown={mobileOpen ? keepDialogFocus : undefined}
       role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined} data-mobile-open={mobileOpen || undefined}>
       <header className="mc-panel__header">
         <h2>工作</h2>
         {workOptions && <WorkOptions {...workOptions} onOpenExecutors={() => mission?.onOpenSettingsPane?.('executors')} />}
+        {!mobileOpen && onToggleCollapse && (
+          <button type="button" className="mc-panel__collapse" data-work-sidebar-toggle="collapse"
+            aria-controls="work-panel" aria-expanded={!isCollapsed} aria-label="收起工作侧边栏" title="收起侧边栏"
+            onClick={onToggleCollapse}>
+            <PanelLeftClose size={16} aria-hidden="true" />
+          </button>
+        )}
         {mobileOpen && <button type="button" autoFocus className="mobile-board-control mc-panel__close" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
       </header>
       <div className="mc-panel__body" data-mc="panel-body">
@@ -499,6 +512,8 @@ export interface PageHeaderProps extends WorkOptionsProps {
   readonly primaryAction?: React.ReactNode
   readonly viewPickerAvailable?: boolean
   readonly sidebarVisible?: boolean
+  readonly sidebarCollapsed?: boolean
+  readonly onToggleSidebar?: () => void
   readonly onOpenPanel?: () => void
   readonly panelOpen?: boolean
   readonly onOpenSearch?: (trigger: HTMLButtonElement) => void
@@ -510,7 +525,7 @@ export interface PageHeaderProps extends WorkOptionsProps {
 
 /** The compact header keeps the actions which aren't reachable in a persistent sidebar. */
 export function PageHeader({
-  viewPickerAvailable = true, sidebarVisible = false, onFilter, onOpenExecutors, onOpenPanel, panelOpen,
+  viewPickerAvailable = true, sidebarVisible = false, sidebarCollapsed = false, onToggleSidebar, onFilter, onOpenExecutors, onOpenPanel, panelOpen,
   onOpenSearch, title, counts, primaryAction, ...workOptions
 }: PageHeaderProps) {
   const { connected, initialLoading, paused, onlineWorkers, workerTotal, workerHeartbeat } = workOptions
@@ -563,6 +578,13 @@ export function PageHeader({
     <header ref={titleRef} className="mc-page-header" data-mc="page-header">
       {onOpenPanel && <button type="button" className="mobile-board-control" aria-controls="work-panel"
         aria-label="项目与快捷派活" aria-expanded={!!panelOpen} onClick={() => { setFilterOpen(false); onOpenPanel() }}><PanelLeft size={19} /></button>}
+      {sidebarCollapsed && onToggleSidebar && (
+        <button type="button" className="mc-page-header__sidebar-toggle" data-work-sidebar-toggle="expand"
+          aria-controls="work-panel" aria-expanded={false} aria-label="展开工作侧边栏" title="展开侧边栏"
+          onClick={onToggleSidebar}>
+          <PanelLeft size={16} aria-hidden="true" />
+        </button>
+      )}
       {viewPickerAvailable ? <button type="button" className="mc-page-header__title" ref={filterRef} aria-expanded={filterOpen} title="筛选任务"
         aria-haspopup="menu" onClick={() => setFilterOpen(!filterOpen)}>
         <LayoutGrid size={15} strokeWidth={1.6} aria-hidden="true" /><span>{title}</span><ChevronDown size={13} strokeWidth={1.6} aria-hidden="true" />

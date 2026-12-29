@@ -6,6 +6,12 @@ import { INITIAL_STATE } from '../src/lib/store'
 import type { ScreenProps } from '../src/registry/types'
 import { IntranetAgentHub } from '../src/features/settings/IntranetAgentHub'
 import { ToolRunsRow } from '../src/plugins/daily/DailyToolCards'
+import { DailyTurnView, groupDailyThreads } from '../src/plugins/daily/DailyTurnView'
+import { getSlashOptions } from '../src/features/mission/ComposerSlashMenu'
+import { OrcaComposer } from '../src/features/mission/OrcaComposer'
+import { createChatDrafts } from '../src/features/mission/chatDrafts'
+import { PageHeader, WorkPanel } from '../src/features/shell/MulticaChrome'
+import { buildMissionProjection } from '../src/features/mission/missionProjection'
 import { fire, mount } from './interactionHarness'
 
 const { default: Daily } = await import('../src/plugins/daily/Daily')
@@ -117,7 +123,7 @@ describe('Intranet Codex Daily & Quick Config', () => {
       },
     }))
     try {
-      expect(host.textContent).toContain('已执行 1 项操作')
+      expect(host.textContent).toContain('运行 1 条命令')
       expect(host.textContent).toContain('$ node -v')
       expect(host.textContent).toContain('exit 0')
       const toggle = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent?.includes('查看输出'))
@@ -151,6 +157,113 @@ describe('Intranet Codex Daily & Quick Config', () => {
       expect(btn).toBeTruthy()
       await fire(btn!, 'click')
       expect(onOpenDailyConfig).toHaveBeenCalledWith(undefined, 'codex')
+    } finally {
+      unmount()
+    }
+  })
+
+  it('supports collapsible Work sidebar controls and expand button in PageHeader', async () => {
+    const onToggleCollapse = vi.fn()
+    const onToggleSidebar = vi.fn()
+    const proj = buildMissionProjection([], 'all', '', [])
+    const counts = { all: 0, attention: 0, running: 0, working: 0, completed: 0, archived: 0 }
+    const panel = await mount(createElement(WorkPanel, {
+      items: [], counts, projection: proj, activeView: 'all_issues',
+      onSelectView: vi.fn(), activeProjectId: null, onSelectProject: vi.fn(), onOpenDetail: vi.fn(),
+      peekedId: null, collapsed: true, onToggleCollapse,
+    }))
+    try {
+      const aside = panel.host.querySelector('[data-mc="sidebar"]')!
+      expect(aside.getAttribute('data-state')).toBe('collapsed')
+      const collapseBtn = panel.host.querySelector('[data-work-sidebar-toggle="collapse"]')!
+      expect(collapseBtn).toBeTruthy()
+      await fire(collapseBtn, 'click')
+      expect(onToggleCollapse).toHaveBeenCalledOnce()
+    } finally {
+      panel.unmount()
+    }
+    const header = await mount(createElement(PageHeader, {
+      title: '全部任务', counts, connected: true, paused: false, onlineWorkers: 1, workerTotal: 1,
+      sidebarVisible: false, sidebarCollapsed: true, onToggleSidebar,
+    }))
+    try {
+      const expandBtn = header.host.querySelector('[data-work-sidebar-toggle="expand"]')!
+      expect(expandBtn).toBeTruthy()
+      await fire(expandBtn, 'click')
+      expect(onToggleSidebar).toHaveBeenCalledOnce()
+    } finally {
+      header.unmount()
+    }
+  })
+
+  it('folds settled DailyTurnView process rows, keeps proposals visible, and wires retry/copy', async () => {
+    const onRetry = vi.fn()
+    const onApply = vi.fn()
+    const { host, unmount } = await mount(createElement(DailyTurnView, {
+      cloud: false,
+      proposalBusy: {},
+      proposalError: {},
+      onApplyProposal: onApply,
+      onDismissProposal: vi.fn(),
+      onReconcileProposal: vi.fn(),
+      onReedit: vi.fn(),
+      onRetry,
+      turn: {
+        id: 'msg_u1',
+        user: {
+          id: 'msg_u1', role: 'user', text: '优化配置', status: 'done', turn_id: 'trn_1',
+          session_id: 'daily:t', channel: 'web', client_message_id: 'c1', created_at: '2026-12-29T10:00:00Z', blocks: [],
+        },
+        assistant: {
+          id: 'msg_a1', role: 'assistant', text: '已给出建议', status: 'done', turn_id: 'trn_1',
+          session_id: 'daily:t', channel: 'web', client_message_id: 'c2', created_at: '2026-12-29T10:00:05Z',
+          blocks: [
+            { kind: 'turn_meta', worked_seconds: 5 },
+            { kind: 'reasoning', text: '先查看档案。', duration_ms: 800 },
+            { kind: 'tool_runs', items: [{ id: 'tr_1', kind: 'command', label: '命令退出码 0', ok: true, command: 'node -v', exit_code: 0, output: 'v22.14.0' }] },
+            {
+              kind: 'config_proposal', id: 'prop_1', action: 'update_executor_profile',
+              title: '更新 Claude Code 配置', changes: [{ field: '思考强度', before: 'low', after: 'high' }],
+              sha256: 'abc', status: 'pending',
+            },
+          ],
+        },
+      },
+    }))
+    try {
+      expect(host.textContent).toContain('已工作 5 秒')
+      expect(host.textContent).toContain('更新 Claude Code 配置')
+      expect(host.textContent).not.toContain('先查看档案。')
+      await fire(host.querySelector('[data-daily-turn-fold]')!, 'click')
+      expect(host.textContent).toContain('已思考')
+      expect(host.textContent).toContain('运行 1 条命令')
+      const regen = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent?.includes('重新生成'))!
+      await fire(regen, 'click')
+      expect(onRetry).toHaveBeenCalledWith('优化配置')
+    } finally {
+      unmount()
+    }
+    const grouped = groupDailyThreads([
+      { id: '1', title: '今日对话', updated_at: new Date('2026-12-29T10:00:00').toISOString() },
+      { id: '2', title: '昨日对话', updated_at: new Date('2026-12-28T10:00:00').toISOString() },
+      { id: '3', title: '早期对话', updated_at: new Date('2026-12-20T10:00:00').toISOString() },
+    ], new Date('2026-12-29T12:00:00').getTime())
+    expect(grouped.map(g => g.label)).toEqual(['今天', '昨天', '更早'])
+  })
+
+  it('provides Daily Codex slash options and shows only Stop when working with empty draft', async () => {
+    const opts = getSlashOptions('/', false, false, true)
+    expect(opts.map(o => o.command)).toEqual(['/config', '/status', '/tasks', '/install'])
+    const drafts = createChatDrafts()
+    const { host, unmount } = await mount(createElement(OrcaComposer, {
+      composer: { drafts, connected: true, transport: new KernelTransport('/pivot2/api/v1'), scope: 'daily-1', daily: 'daily-1' },
+      working: true,
+      onStop: vi.fn(),
+      onSend: vi.fn(),
+    }))
+    try {
+      expect(host.querySelector('[aria-label="停止当前回合"]')).toBeTruthy()
+      expect(host.querySelector('[aria-label="发送"]')).toBeNull()
     } finally {
       unmount()
     }

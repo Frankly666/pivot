@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { AlertCircle, ArrowRight, Brain, Check, ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react'
-import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock } from '../../contracts/daily'
+import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock, TurnMetaBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
 import { StatusDot } from '../shared/PluginPage'
 
@@ -54,10 +54,12 @@ export function extractDailyBlocks(message: MessageDto): {
   traces: ConfigTraceBlock[]
   toolRuns: ToolRunsBlock[]
   proposals: ConfigProposalBlock[]
+  turnMeta?: TurnMetaBlock
 } {
   const blocks = Array.isArray(message.blocks) ? message.blocks : []
   let mode: DailyMode | undefined
   let reasoning: DailyReasoningBlock | undefined
+  let turnMeta: TurnMetaBlock | undefined
   const traces: ConfigTraceBlock[] = []
   const toolRuns: ToolRunsBlock[] = []
   const proposals: ConfigProposalBlock[] = []
@@ -68,6 +70,8 @@ export function extractDailyBlocks(message: MessageDto): {
       mode = block.mode
     } else if (block.kind === 'reasoning' && typeof block.text === 'string' && block.text.trim()) {
       reasoning = raw as DailyReasoningBlock
+    } else if (block.kind === 'turn_meta' && typeof block.worked_seconds === 'number' && Number.isFinite(block.worked_seconds)) {
+      turnMeta = raw as TurnMetaBlock
     } else if (block.kind === 'config_trace' && Array.isArray(block.items)) {
       traces.push(raw as ConfigTraceBlock)
     } else if (block.kind === 'tool_runs' && Array.isArray(block.items)) {
@@ -76,7 +80,7 @@ export function extractDailyBlocks(message: MessageDto): {
       proposals.push(raw as ConfigProposalBlock)
     }
   }
-  return { mode, reasoning, traces, toolRuns, proposals }
+  return { mode, reasoning, traces, toolRuns, proposals, turnMeta }
 }
 
 export function DailyReasoningRow({ reasoning }: { readonly reasoning: DailyReasoningBlock }) {

@@ -2,7 +2,7 @@ import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 import { EarlierRows, useHistoryWindow } from '../../ui/HistoryWindow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { PanelLeft, SquarePen, Wand2, X } from 'lucide-react'
+import { ArrowDown, PanelLeft, SquarePen, Wand2, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
@@ -15,12 +15,11 @@ import { OrcaComposer } from '../../features/mission/OrcaComposer'
 import { ModelPicker } from '../../features/mission/ModelPicker'
 import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
-import { attachmentTitles } from '../../features/mission/orcaChatMessages'
 import { createChatDrafts } from '../../features/mission/chatDrafts'
 import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
-import { ConfigProposalCard, ConfigTraceRow, DailyLiveActivity, DailyReasoningRow, DailyStarterChips, extractDailyBlocks } from './DailyConfigCards'
-import { ToolRunsRow } from './DailyToolCards'
+import { DailyLiveActivity, DailyStarterChips } from './DailyConfigCards'
+import { DailyTurnView, groupDailyThreads, groupDailyTurns } from './DailyTurnView'
 import {
   abandonDailyPending,
   clearConfirmedPending,
@@ -277,9 +276,15 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
     {!error && !threadsReady && <PluginState variant="loading" compact title="正在读取历史对话…" />}
     {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话"
       description="开始提问后，对话会保存在这里。" />}
-    {!error && threadsReady && shownThreads.map(t =>
-      <button type="button" className="daily-thread" key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
-        onClick={() => selectThread(t.id)}><span>{t.title}</span></button>)}
+    {!error && threadsReady && groupDailyThreads(shownThreads).map(group => (
+      <div key={group.label} className="daily-history__group" role="group" aria-label={group.label}>
+        <h3>{group.label}</h3>
+        {group.items.map(t => (
+          <button type="button" className="daily-thread" key={t.id} title={t.title} aria-current={t.id===id ? 'page' : undefined}
+            onClick={() => selectThread(t.id)}><span>{t.title}</span></button>
+        ))}
+      </div>
+    ))}
     {!error && threadsReady && hiddenThreads > 0 && <button type="button" className="p2p-btn p2p-btn--ghost daily-more" data-older-threads
       onClick={() => setThreadCount(count => count + THREAD_BATCH)}>查看更多对话（还有 {hiddenThreads} 条）</button>}
   </>
@@ -537,24 +542,20 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
           </div>}
           <EarlierRows history={history} noun="消息" onOlder={() =>
             rememberPosition(scroller.current?.scrollTop ?? 0, history.start - history.count)} />
-          {history.shown.map(m => {
-            const meta = !cloud ? extractDailyBlocks(m) : { mode: undefined, reasoning: undefined, traces: [], toolRuns: [], proposals: [] }
-            return <article key={m.id} data-role={m.role}>
-              {m.role === 'assistant' && meta.reasoning && <DailyReasoningRow reasoning={meta.reasoning} />}
-              {m.role === 'assistant' && meta.toolRuns.map((run, idx) => <ToolRunsRow key={`tr-${idx}`} block={run} />)}
-              {m.role === 'assistant' && meta.traces.map((trace, idx) => <ConfigTraceRow key={`t-${idx}`} trace={trace} />)}
-              <OrcaMessageRow message={{ id:m.id, role:m.role, text:m.text, turnId:m.turn_id,
-                delivery:m.status, timestamp:Date.parse(m.created_at), tools:[], attachmentTitles:attachmentTitles(m) }}/>
-              {m.role === 'assistant' && meta.proposals.map(proposal => (
-                <ConfigProposalCard key={proposal.id} proposal={proposal}
-                  busy={!!proposalBusy[proposal.id]} error={proposalError[proposal.id]}
-                  onApply={pid => void actOnProposal(pid, 'apply')}
-                  onDismiss={pid => void actOnProposal(pid, 'dismiss')}
-                  onReconcile={(pid, outcome) => void reconcileProposal(pid, outcome)} />
-              ))}
-              {m.role === 'user' && m.status==='failed' && <button type="button" className="p2p-btn p2p-btn--ghost daily-reedit" onClick={() => drafts.update(id,{text:m.text})}>重新编辑</button>}
-            </article>
-          })}
+          {groupDailyTurns(history.shown).map(turn => (
+            <DailyTurnView
+              key={turn.id}
+              turn={turn}
+              cloud={cloud}
+              proposalBusy={proposalBusy}
+              proposalError={proposalError}
+              onApplyProposal={pid => void actOnProposal(pid, 'apply')}
+              onDismissProposal={pid => void actOnProposal(pid, 'dismiss')}
+              onReconcileProposal={(pid, outcome) => void reconcileProposal(pid, outcome)}
+              onReedit={text => drafts.update(id, { text })}
+              onRetry={!cloud ? (text => { void send(text, [], { titles: [] }, effectiveMode, conversationModel).finally(() => resync.current()) }) : undefined}
+            />
+          ))}
           {active && (active.status === 'processing' || active.status === 'pending') && (
             <DailyLiveActivity status={activeStatus} startedAt={activeStartedAt} hasStreamText={!!stream} offline={offline} />
           )}
@@ -572,7 +573,7 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
         forgetPosition()
         history.reset()
         if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-      }}>回到最新消息</button>}
+      }}><ArrowDown size={13} aria-hidden />回到最新消息</button>}
       <OrcaComposer composer={{
         drafts,connected:!offline && ready,transport:api,scope:id,daily:id,turnId:active?.turn_id,
         modeControl: cloud ? undefined : <DailyModePicker value={effectiveMode} onChange={updateMode} disabled={offline} />,

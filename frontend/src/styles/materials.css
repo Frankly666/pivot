@@ -428,15 +428,26 @@
   }
 }
 
-:root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card {
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card {
   background: var(--p2-surface);
   border: 0;
   border-radius: var(--p2-composer-radius);
   box-shadow: var(--p2-composer-shadow);
   transition: border-color 150ms var(--p2-ease);
 }
-:root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:focus-within {
+:root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:focus-within {
   box-shadow: var(--p2-composer-focus-shadow);
+}
+:root[data-material] .daily .native-chat-composer-card {
+  background: var(--p2-surface);
+  border: 1px solid var(--p2-border);
+  border-radius: 16px;
+  box-shadow: 0 2px 14px color-mix(in srgb, var(--p2-ink) 6%, transparent);
+  transition: border-color 150ms var(--p2-ease);
+}
+:root[data-material] .daily .native-chat-composer-card:focus-within {
+  border-color: var(--p2-focus-edge, var(--p2-border));
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--p2-ink) 9%, transparent);
 }
 
 /* Amie signature rounded-square cerulean send button across Daily and Orca composers. */
@@ -561,9 +572,13 @@
     border-color: var(--p2-focus-edge, var(--p2-border));
     box-shadow: var(--p2-composer-focus-shadow);
   }
-  :root[data-material] :is([data-orca-chat-panel] [data-composer-field], .daily) .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
+  :root[data-material] [data-orca-chat-panel] [data-composer-field] .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
     border-color: var(--p2-focus-edge, var(--p2-border));
     box-shadow: var(--p2-composer-focus-shadow);
+  }
+  :root[data-material] .daily .native-chat-composer-card:has(textarea[data-native-chat-composer-input]:focus) {
+    border-color: var(--p2-focus-edge, var(--p2-border));
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--p2-ink) 9%, transparent);
   }
 }
 :root [data-mc="global-super-agent-drawer"] textarea[data-mc="comment-composer-input"]:is(:focus, :focus-visible),
