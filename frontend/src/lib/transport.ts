@@ -77,7 +77,7 @@ export interface TaskActionResultDto {
 
 import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
 import type { DraftRequest } from './capabilityDraft'
-import type { Thread, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
+import type { Thread, ThreadMetaPatch, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
 
 export interface NavigationOrder {
   revision: number
@@ -419,6 +419,19 @@ export class KernelTransport {
 
   threads(signal?: AbortSignal) {
     return this.req<Thread[]>('/user/daily', { signal })
+  }
+
+  updateDailyThread(id: string, patch: ThreadMetaPatch) {
+    return this.req<Thread>('/user/daily/' + encodeURIComponent(id), {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    })
+  }
+
+  deleteDailyThread(id: string) {
+    return this.req<{ id: string; deleted: boolean }>('/user/daily/' + encodeURIComponent(id), {
+      method: 'DELETE',
+    })
   }
 
   conversation(id: string, signal?: AbortSignal) {

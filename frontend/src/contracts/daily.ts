@@ -72,7 +72,18 @@ export interface ConfigProposalBlock {
   error?: string
 }
 
-export interface Thread { id: string; title: string; updated_at: string }
+export interface Thread {
+  id: string
+  title: string
+  updated_at: string
+  pinned?: boolean
+  archived?: boolean
+}
+export interface ThreadMetaPatch {
+  title?: string | null
+  pinned?: boolean
+  archived?: boolean
+}
 export interface Question {
   client_message_id: string
   text: string

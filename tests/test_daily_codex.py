@@ -323,3 +323,39 @@ def test_codex_timeout_preserves_partial_tool_runs_and_daily_copy(database, tmp_
         assert assistant["status"] == "done" and "partial-ok" in assistant["text"]
         runs = next(b for b in assistant["blocks"] if b.get("kind") == "tool_runs")["items"]
         assert runs[0]["ok"] is True and "partial-ok" in runs[0]["output"]
+
+
+def test_daily_thread_rename_pin_archive_and_delete(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    tid = str(uuid.uuid4())
+    thread = f"{API}/daily/{tid}"
+
+    async def echo(_system, _messages, _tools):
+        yield StreamEvent(kind="text_delta", text="收到。")
+        yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=echo)) as client:
+        assert client.put(f"{API}/daily/{uuid.uuid4()}", json={"title": "x"}).status_code == 404
+        res = client.post(thread, json={"client_message_id": str(uuid.uuid4()), "text": "初始问题", "mode": "chat"})
+        assert res.status_code == 200
+        _wait_done(client, thread)
+
+        meta = client.put(thread, json={"title": "自定义标题", "pinned": True})
+        assert meta.status_code == 200
+        assert meta.json()["title"] == "自定义标题"
+        assert meta.json()["pinned"] is True and meta.json()["archived"] is False
+
+        listed = client.get(f"{API}/daily").json()
+        assert listed[0]["id"] == tid and listed[0]["title"] == "自定义标题" and listed[0]["pinned"] is True
+
+        arch = client.put(thread, json={"archived": True})
+        assert arch.status_code == 200 and arch.json()["archived"] is True and arch.json()["pinned"] is False
+
+        restored = client.put(thread, json={"archived": False})
+        assert restored.status_code == 200 and restored.json()["archived"] is False
+
+        deleted = client.delete(thread)
+        assert deleted.status_code == 200 and deleted.json() == {"id": tid, "deleted": True}
+        assert all(item["id"] != tid for item in client.get(f"{API}/daily").json())
+

@@ -298,6 +298,66 @@ describe('Intranet Codex Daily & Quick Config', () => {
     } finally {
       sidebar.unmount()
     }
+
+    const onUpdateThread = vi.fn()
+    const onDeleteThread = vi.fn()
+    const managed = await mount(createElement(DailyHistorySidebar, {
+      threads: [
+        { id: 't1', title: '普通对话', updated_at: new Date().toISOString() },
+        { id: 't2', title: '置顶对话', updated_at: new Date().toISOString(), pinned: true },
+        { id: 't3', title: '已归档对话', updated_at: new Date().toISOString(), archived: true },
+      ],
+      activeId: 't1',
+      threadsReady: true,
+      error: false,
+      onReload: vi.fn(),
+      onSelect: vi.fn(),
+      onNew: vi.fn(),
+      canManage: true,
+      onUpdateThread,
+      onDeleteThread,
+    }))
+    try {
+      expect(managed.host.querySelector('.daily-history__count')?.textContent).toBe('2')
+      expect(managed.host.querySelector('[data-group-label="已置顶"]')?.textContent).toContain('置顶对话')
+      expect(managed.host.querySelector('.daily-archived__list')).toBeNull()
+
+      await fire(managed.host.querySelector('.daily-archived__toggle')!, 'click')
+      expect(managed.host.querySelector('.daily-archived__list')?.textContent).toContain('已归档对话')
+
+      const t1Row = managed.host.querySelector('[data-thread-id="t1"]')!
+      await fire(t1Row.querySelector('[aria-label="归档对话"]')!, 'click')
+      expect(onUpdateThread).toHaveBeenCalledWith('t1', { archived: true })
+
+      await fire(t1Row, 'contextmenu', { clientX: 120, clientY: 160 } as never)
+      const menu = managed.host.querySelector('[data-daily-thread-menu="t1"]')!
+      expect(menu).toBeTruthy()
+      const delBtn = Array.from(menu.querySelectorAll('button')).find(b => b.textContent?.includes('删除对话'))!
+      await fire(delBtn, 'click')
+      expect(delBtn.textContent).toContain('确认删除？')
+      expect(onDeleteThread).not.toHaveBeenCalled()
+      await fire(delBtn, 'click')
+      expect(onDeleteThread).toHaveBeenCalledWith('t1')
+
+      await fire(t1Row.querySelector('[aria-label="更多操作"]')!, 'click')
+      const menu2 = managed.host.querySelector('[data-daily-thread-menu="t1"]')!
+      const renameBtn = Array.from(menu2.querySelectorAll('button')).find(b => b.textContent?.includes('重命名'))!
+      const prevSel = (window as unknown as { getSelection?: unknown }).getSelection
+      Object.assign(window, { getSelection: () => ({ anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0, rangeCount: 0 }) })
+      try {
+        await fire(renameBtn, 'click')
+        const rInput = managed.host.querySelector('.daily-thread-rename')!
+        const rSetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(rInput), 'value')!.set!
+        rSetter.call(rInput, '新名称')
+        await fire(rInput, 'input')
+        await fire(rInput, 'keydown', { key: 'Enter' })
+        expect(onUpdateThread).toHaveBeenCalledWith('t1', { title: '新名称' })
+      } finally {
+        Object.assign(window, { getSelection: prevSel })
+      }
+    } finally {
+      managed.unmount()
+    }
   })
 
   it('provides Daily Codex slash options and shows only Stop when working with empty draft', async () => {

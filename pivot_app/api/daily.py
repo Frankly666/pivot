@@ -1,13 +1,14 @@
 """Owner-scoped, answer-only conversations. No work session id is accepted here."""
 import asyncio, re
 from collections.abc import Callable
-from typing import Literal
+from datetime import datetime
+from typing import Any, Literal
 from urllib.parse import unquote
 from uuid import UUID
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from pivot_app.api.contracts import AttachmentDto, AttachmentRefReq
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES, detect_content
 from pivot_app.model_catalog import selected_model
@@ -44,6 +45,69 @@ class ReconcileProposalReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
     outcome: Literal["confirmed_applied", "confirmed_not_applied"]
     note: str = Field(default="", max_length=200)
+
+class DailyThreadMetaReq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, max_length=80)
+    pinned: bool | None = None
+    archived: bool | None = None
+
+class DailyThreadMetaView(BaseModel):
+    id: str
+    title: str
+    pinned: bool
+    archived: bool
+    updated_at: datetime
+
+class DailyThreadDeleteView(BaseModel):
+    id: str
+    deleted: bool
+
+def _daily_meta_map(db, base: str) -> dict[str, dict[str, Any]]:
+    rows = db.scalars(select(S.Setting).where(S.Setting.namespace == "daily_meta", S.Setting.key.startswith(base)))
+    return {r.key: dict(r.value or {}) for r in rows}
+
+def _register_thread_actions(router, ledger, scope, local_write_only):
+    @router.put("/daily/{thread}", response_model=DailyThreadMetaView)
+    def update_thread_meta(req: DailyThreadMetaReq, sid=Depends(scope)):
+        local_write_only()
+        with ledger.readonly() as db:
+            sess = db.get(S.Session, sid)
+            if sess is None:
+                raise HTTPException(status_code=404, detail="对话不存在")
+            first_title = db.scalar(
+                select(S.Message.text).where(S.Message.session_id == sid, S.Message.role == "user")
+                .order_by(S.Message.created_at, S.Message.id).limit(1)
+            )
+            updated_at = sess.updated_at
+        meta = dict(ledger.get_setting("daily_meta", sid) or {})
+        if "title" in req.model_fields_set:
+            meta["title"] = (req.title or "").strip()[:80] or None
+        if "archived" in req.model_fields_set and req.archived is not None:
+            meta["archived"] = bool(req.archived)
+            if meta["archived"]:
+                meta["pinned"] = False
+        if "pinned" in req.model_fields_set and req.pinned is not None:
+            meta["pinned"] = bool(req.pinned)
+            if meta["pinned"]:
+                meta["archived"] = False
+        ledger.upsert_setting("daily_meta", sid, meta)
+        return {
+            "id": sid.rsplit(":", 1)[-1],
+            "title": meta.get("title") or (first_title or "附件对话")[:56],
+            "pinned": bool(meta.get("pinned")),
+            "archived": bool(meta.get("archived")),
+            "updated_at": updated_at,
+        }
+
+    @router.delete("/daily/{thread}", response_model=DailyThreadDeleteView)
+    def delete_thread(sid=Depends(scope)):
+        local_write_only()
+        with ledger._tx() as db:
+            m = db.execute(delete(S.Message).where(S.Message.session_id == sid)).rowcount or 0
+            s = db.execute(delete(S.Session).where(S.Session.session_id == sid)).rowcount or 0
+            db.execute(delete(S.Setting).where(S.Setting.namespace == "daily_meta", S.Setting.key == sid))
+        return {"id": sid.rsplit(":", 1)[-1], "deleted": bool(m or s)}
 
 
 def _call(fn, *args, **kwargs):
@@ -167,11 +231,21 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
     @router.get("/daily")
     def history(base=Depends(prefix)):
         with ledger.readonly() as db:
+            meta_map = _daily_meta_map(db, base)
             first = ( select(S.Message.text).where( S.Message.session_id == S.Session.session_id, S.Message.role == "user"
                 ).order_by(S.Message.created_at, S.Message.id).limit(1).scalar_subquery() )
             sessions = select(S.Session, first).where(S.Session.session_id.startswith(base))
-            return [ dict(id=row.session_id[len(base):], title=(title or "附件对话")[:56], updated_at=row.updated_at)
-                for row, title in db.execute(sessions.order_by(S.Session.updated_at.desc())) ]
+            out = []
+            for row, title in db.execute(sessions.order_by(S.Session.updated_at.desc())):
+                meta = meta_map.get(row.session_id) or {}
+                out.append(dict(
+                    id=row.session_id[len(base):],
+                    title=meta.get("title") or (title or "附件对话")[:56],
+                    updated_at=row.updated_at,
+                    pinned=bool(meta.get("pinned")),
+                    archived=bool(meta.get("archived")),
+                ))
+            return out
 
     @router.get("/daily/{thread}", response_model=list[MessageView])
     def read(sid=Depends(scope)):
@@ -197,4 +271,5 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
     async def stream(sid=Depends(scope), once: bool = False):
         return StreamingResponse( bus.subscribe(after_cursor=bus.cursor, epoch=bus.epoch, channel="web", session_id=sid, once=once),
             media_type="text/event-stream", )
+    _register_thread_actions(router, ledger, scope, local_write_only)
     _register_proposals(router, ledger, bus, settings, scope, local_write_only, call, catalog, plugins, local_worker)

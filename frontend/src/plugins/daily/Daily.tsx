@@ -7,7 +7,8 @@ import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { EMPTY_TICKS, OverlayScrollbar } from '../../ui/OverlayScrollbar'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import type { MessageDto } from '../../contracts/api'
-import type { DailyLiveStatus, DailyMode, Thread } from '../../contracts/daily'
+import type { DailyLiveStatus, DailyMode, Thread, ThreadMetaPatch } from '../../contracts/daily'
+import { pushStatusToast, pushUndoToast } from '../../ui/CraftToast'
 import type { ScreenProps } from '../../registry/types'
 import { isRestrictedCloud } from '../../lib/cloud'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
@@ -269,6 +270,54 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
   },[id,rev])
   const selected = threads.find(t => t.id === id)
   const title = selected?.title
+  const fallbackActive = (listRows: readonly Thread[], removedId: string) => {
+    const next = listRows.find(t => t.id !== removedId && !t.archived)
+    choose(next ? next.id : requestUuid())
+  }
+  const updateThreadMeta = useCallback(async (threadId: string, patch: ThreadMetaPatch) => {
+    const prevRows = threads
+    const nextRows = prevRows.map(t => {
+      if (t.id !== threadId) return t
+      const archived = patch.archived !== undefined ? patch.archived : t.archived
+      const pinned = patch.archived === true ? false : patch.pinned !== undefined ? patch.pinned : t.pinned
+      return {
+        ...t,
+        ...(patch.title !== undefined && patch.title?.trim() ? { title: patch.title.trim() } : {}),
+        ...(archived !== undefined ? { archived } : {}),
+        ...(pinned !== undefined ? { pinned } : {}),
+      }
+    })
+    list(nextRows)
+    if (patch.archived === true && threadId === id) fallbackActive(nextRows, threadId)
+    try {
+      const saved = await api.updateDailyThread(threadId, patch)
+      list(rows => rows.map(t => t.id === threadId ? saved : t))
+      if (patch.archived === true) {
+        pushUndoToast({
+          text: '已归档对话',
+          restoredText: '已取消归档',
+          onUndo: () => { void updateThreadMeta(threadId, { archived: false }) },
+        })
+      } else if (patch.archived === false) {
+        pushStatusToast('已取消归档', 'ok', 2200)
+      }
+    } catch (cause) {
+      list(prevRows)
+      pushStatusToast(cause instanceof Error ? cause.message : '操作失败，请重试', 'danger', 3200)
+    }
+  }, [threads, id])
+  const deleteThread = useCallback(async (threadId: string) => {
+    const prevRows = threads
+    list(rows => rows.filter(t => t.id !== threadId))
+    if (threadId === id) fallbackActive(prevRows, threadId)
+    try {
+      await api.deleteDailyThread(threadId)
+      pushStatusToast('已删除对话', 'neutral', 2400)
+    } catch (cause) {
+      list(prevRows)
+      pushStatusToast(cause instanceof Error ? cause.message : '删除失败，请重试', 'danger', 3200)
+    }
+  }, [threads, id])
   const sidebarProps = {
     threads,
     activeId: id,
@@ -277,6 +326,9 @@ export default function Daily({ dispatch, mission, view }: Partial<ScreenProps> 
     onReload: reload,
     onSelect: selectThread,
     onNew: () => selectThread(requestUuid()),
+    canManage: !restricted,
+    onUpdateThread: !restricted ? ((tid: string, patch: ThreadMetaPatch) => { void updateThreadMeta(tid, patch) }) : undefined,
+    onDeleteThread: !restricted ? ((tid: string) => { void deleteThread(tid) }) : undefined,
   }
   return <PluginPage split className={!mobile && !expanded ? 'daily daily--folded' : 'daily'} aria-label="对话">
     {mobile ? <dialog className="daily-drawer" ref={history} aria-label="历史对话"

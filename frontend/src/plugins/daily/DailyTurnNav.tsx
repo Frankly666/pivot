@@ -56,6 +56,7 @@ export function DailyTurnNav({
   readonly columnRef: RefObject<HTMLElement | null>
 }) {
   const sources = useMemo(() => toSources(turns), [turns])
+  if (turns.length < 2) return null
   return (
     <ChatTurnNav
       turns={sources}
