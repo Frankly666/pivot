@@ -359,3 +359,77 @@ def test_daily_thread_rename_pin_archive_and_delete(database, tmp_path):
         assert deleted.status_code == 200 and deleted.json() == {"id": tid, "deleted": True}
         assert all(item["id"] != tid for item in client.get(f"{API}/daily").json())
 
+
+def test_daily_attachment_preview_and_rewind_on_edit(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    tid = str(uuid.uuid4())
+    other_tid = str(uuid.uuid4())
+    thread = f"{API}/daily/{tid}"
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    replies = []
+
+    async def reply(_system, messages, _tools):
+        replies.append(messages[-1]["content"] if messages else "")
+        yield StreamEvent(kind="text_delta", text=f"回答 #{len(replies)}")
+        yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=reply)) as client:
+        up = client.post(f"{thread}/attachments", content=png, headers={"X-Attachment-Name": "shot.png"})
+        assert up.status_code == 200
+        handle = up.json()["handle"]
+
+        ok = client.get(f"{API}/attachments/{handle}?thread={tid}")
+        assert ok.status_code == 200 and ok.content == png and ok.headers["content-type"] == "image/png"
+        assert client.get(f"{API}/attachments/{handle}?thread={other_tid}").status_code == 404
+        assert client.get(f"{API}/attachments/{handle}").status_code == 404
+
+        txt_up = client.post(f"{thread}/attachments", content=b"hello-rewind", headers={"X-Attachment-Name": "note.txt"})
+        assert txt_up.status_code == 200
+        txt_handle = txt_up.json()["handle"]
+
+        m1 = client.post(thread, json={
+            "client_message_id": str(uuid.uuid4()),
+            "text": "第一问",
+            "attachments": [{"handle": txt_handle}],
+            "mode": "chat",
+        })
+        assert m1.status_code == 200
+        first_id = m1.json()["id"]
+        _wait_done(client, thread)
+
+        m2 = client.post(thread, json={"client_message_id": str(uuid.uuid4()), "text": "第二问", "mode": "chat"})
+        assert m2.status_code == 200
+        _wait_done(client, thread)
+        assert len(client.get(thread).json()) == 4
+
+        edit_cid = str(uuid.uuid4())
+        edited = client.post(thread, json={
+            "client_message_id": edit_cid,
+            "text": "第一问（已修改）",
+            "attachments": [{"handle": txt_handle}],
+            "mode": "chat",
+            "replace_from_message_id": first_id,
+        })
+        assert edited.status_code == 200
+        rows = _wait_done(client, thread)
+        assert len(rows) == 2
+        assert rows[0]["text"] == "第一问（已修改）"
+        assert rows[0]["blocks"][0]["items"][0]["handle"] == txt_handle
+        assert rows[1]["status"] == "done" and "回答 #3" in rows[1]["text"]
+
+        dup = client.post(thread, json={
+            "client_message_id": edit_cid,
+            "text": "第一问（已修改）",
+            "attachments": [{"handle": txt_handle}],
+            "mode": "chat",
+            "replace_from_message_id": first_id,
+        })
+        assert dup.status_code == 200 and dup.json()["id"] == edited.json()["id"]
+        assert len(client.get(thread).json()) == 2
+
+

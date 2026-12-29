@@ -1,19 +1,19 @@
 """Owner-scoped, answer-only conversations. No work session id is accepted here."""
 import asyncio, re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import unquote
 from uuid import UUID
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select
 from pivot_app.api.contracts import AttachmentDto, AttachmentRefReq
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES, detect_content
 from pivot_app.model_catalog import selected_model
 from pivot_ledger import schema as S
-from pivot_ledger.types import LedgerError, MessageView, sha256_text
+from pivot_ledger.types import LedgerError, MessageView, sha256_text, utcnow
 from pivot_ledger.views import msg_to_view
 
 CLOUD_THREAD_HEADER = "x-daily-thread"
@@ -32,6 +32,7 @@ class LocalQuestion(Question):
     text: str = Field(max_length=16000)
     mode: Literal["codex", "chat", "plan", "agent"] = "chat"
     model: str | None = Field(default=None, min_length=1, max_length=200)
+    replace_from_message_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 class CloudQuestion(Question):
     thread: UUID
@@ -153,6 +154,49 @@ def owner_prefix(request: Request, settings, local_owner: str) -> str:
     return "daily:" + sha256_text(local_owner) + ":"
 
 
+def _message_attachment_handles(blocks: Any) -> list[str]:
+    return [
+        str(item["handle"])
+        for block in (blocks or [])
+        if isinstance(block, dict) and block.get("kind") == "attachments"
+        for item in (block.get("items") or [])
+        if isinstance(item, dict) and isinstance(item.get("handle"), str)
+    ]
+
+async def _rewind_daily_from_message(ledger, runner, bus, sid: str, message_id: str, client_message_id: str, *, call) -> None:
+    with ledger.readonly() as db:
+        if db.scalar(select(S.Message.id).where(S.Message.session_id == sid, S.Message.client_message_id == client_message_id)):
+            return
+        target = db.get(S.Message, message_id)
+        if target is None or target.session_id != sid or target.role != "user":
+            raise HTTPException(status_code=404, detail="要编辑的消息不存在。")
+        active_turns = [
+            tid for tid in db.scalars(select(S.Message.turn_id).where(
+                S.Message.session_id == sid, S.Message.role == "user",
+                S.Message.status.in_(("pending", "processing")), S.Message.turn_id.is_not(None),
+            )).all() if tid
+        ]
+    for tid in active_turns:
+        try:
+            await stop_daily(ledger, runner, bus, sid, tid, call=call)
+        except HTTPException as exc:
+            if exc.status_code not in (404, 409):
+                raise
+    with ledger._tx() as db:
+        row = db.get(S.Message, message_id)
+        if row is None or row.session_id != sid or row.role != "user":
+            raise HTTPException(status_code=404, detail="要编辑的消息不存在。")
+        expires_at = (utcnow() + timedelta(hours=1)).isoformat()
+        for handle in _message_attachment_handles(row.blocks):
+            att = db.get(S.Setting, ("attachment", handle))
+            if att is not None and (att.value or {}).get("session_id") == sid:
+                att.value = {**dict(att.value or {}), "bound_message_id": None, "expires_at": expires_at}
+                att.updated_at = utcnow()
+        db.execute(delete(S.Message).where(S.Message.session_id == sid, or_(
+            S.Message.created_at > row.created_at,
+            and_(S.Message.created_at == row.created_at, S.Message.id >= row.id),
+        )))
+
 async def ask_daily( ledger, runner, bus, settings, sid: str, req: Question, *, call=None,
     check_owner: Callable[[], None] | None = None, daily_mode: str | None = None, catalog=None, ) -> MessageView:
     call = call or _call
@@ -255,6 +299,8 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
     @router.post("/daily/{thread}", response_model=MessageView)
     async def ask(req: LocalQuestion, sid=Depends(scope)):
         local_write_only()
+        if req.replace_from_message_id:
+            await _rewind_daily_from_message(ledger, runner, bus, sid, req.replace_from_message_id, str(req.client_message_id), call=call)
         return await ask_daily(ledger, runner, bus, settings, sid, req, call=call, daily_mode=None if req.mode == "chat" else req.mode, catalog=catalog)
 
     @router.post("/daily/{thread}/attachments", response_model=AttachmentDto)

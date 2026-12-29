@@ -1347,6 +1347,19 @@
             ],
             "title": "Model"
           },
+          "replace_from_message_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace From Message Id"
+          },
           "text": {
             "maxLength": 16000,
             "title": "Text",
@@ -3742,6 +3755,23 @@
             "schema": {
               "title": "Handle",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thread"
             }
           },
           {

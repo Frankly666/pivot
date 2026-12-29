@@ -201,13 +201,14 @@ describe('Intranet Codex Daily & Quick Config', () => {
     const onRetry = vi.fn()
     const onApply = vi.fn()
     const { host, unmount } = await mount(createElement(DailyTurnView, {
+      threadId: '11111111-1111-4111-8111-111111111111',
       cloud: false,
       proposalBusy: {},
       proposalError: {},
       onApplyProposal: onApply,
       onDismissProposal: vi.fn(),
       onReconcileProposal: vi.fn(),
-      onReedit: vi.fn(),
+      onEditMessage: vi.fn(async () => {}),
       onRetry,
       turn: {
         id: 'msg_u1',

@@ -360,7 +360,7 @@
 
 /* Clean borderless Plane tonal user chat bubbles. */
 :root[data-material] [data-orca-chat-panel] [data-chat-bubble],
-:root[data-material] .daily-column article[data-role=user] > div > div,
+:root[data-material] .daily-column article[data-role=user] > div > [data-chat-bubble],
 :root[data-material] .orca-transcript[data-native-chat-root] .outbox p {
   position: relative;
   background: var(--p2-tonal);

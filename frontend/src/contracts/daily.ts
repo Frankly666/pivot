@@ -91,6 +91,7 @@ export interface Question {
   mode?: DailyMode
   /** Local per-conversation override. Cloud requests strip this field. */
   model?: string | null
+  replace_from_message_id?: string
 }
 export interface AgentProbe {
   installed: boolean | null

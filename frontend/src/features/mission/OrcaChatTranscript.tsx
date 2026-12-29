@@ -453,6 +453,7 @@ export function OrcaChatView({
               reveal={isFreshArrival}
               workedSeconds={settledWorked}
               onReedit={onReeditDraft}
+              onEditSubmit={row.message.role === 'user' && !working && composer?.connected !== false ? (async (nextText) => { await onSend(nextText) }) : undefined}
               onRegenerate={onRegenerateTurn && promptText && !working ? () => onRegenerateTurn(promptText) : undefined}
               conclusion={isTaskConclusion ? (taskState === 'done' ? 'delivered' : 'reply') : undefined}
               artifactCount={isTaskConclusion ? artifactCount : 0}

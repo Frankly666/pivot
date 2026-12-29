@@ -2,10 +2,12 @@ import { CheckCircle2, FileText, RotateCcw } from 'lucide-react'
 import { isSafeLink } from '../../lib/markdown'
 import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
 import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
+import { isSafeImageSrc } from '../../ui/attachmentPreview'
+import { ChatMarkdownImage } from '../../ui/ChatMarkdownImage'
 import { CopyButton } from './CopyButton'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
@@ -29,6 +31,8 @@ function eventTone(kind: string, superseded?: boolean): 'danger' | 'ok' | 'activ
 
 // Stable renderer props let unchanged messages skip parsing on stream updates.
 const ReactMarkdown = memo(Markdown)
+const markdownUrlTransform = (url: string, key: string) =>
+  key === 'src' ? (isSafeImageSrc(url) ? url.trim() : '') : defaultUrlTransform(url)
 
 /** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
  * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads
@@ -78,7 +82,7 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   p: ({ children }: { children?: React.ReactNode }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
     !href || !isSafeLink(href) ? <>{children}</> : <a href={href} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-2 hover:text-primary/80">{children}</a>,
-  img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
+  img: ({ src, alt }: { src?: string; alt?: string }) => <ChatMarkdownImage src={src} alt={alt} />,
   ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2.5 ms-5 list-disc space-y-0.75">{children}</ul>,
   ol: ({ children, start }: { children?: React.ReactNode; start?: number }) => <ol start={start} className="my-2.5 ms-5 list-decimal space-y-0.75">{children}</ol>,
   li: ({ children }: { children?: React.ReactNode }) => <li className="[&>input]:pointer-events-none">{children}</li>,
@@ -139,7 +143,7 @@ function AssistantMessageBody({
             {smoothed.tail && <span className="p2-stream-tail">{smoothed.tail}</span>}
           </p>
         ) : (
-          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>
         )}
       </div>
       {showBar && (
@@ -160,7 +164,7 @@ function AssistantMessageBody({
 }
 
 export function OrcaMessageRow({
-  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, reveal = false, hideCopy = false, workedSeconds, onRegenerate, onReedit,
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, reveal = false, hideCopy = false, workedSeconds, onRegenerate, onReedit, onEditSubmit, editHint, allowAttachmentEdit, onRetry, forceShowActions,
 }: {
   readonly message: OrcaChatMessage
   readonly conclusion?: 'delivered' | 'reply'
@@ -172,6 +176,11 @@ export function OrcaMessageRow({
   readonly workedSeconds?: number | null
   readonly onRegenerate?: () => void
   readonly onReedit?: (text: string) => void
+  readonly onEditSubmit?: (nextText: string, keptHandles: readonly string[]) => void | Promise<void>
+  readonly editHint?: string
+  readonly allowAttachmentEdit?: boolean
+  readonly onRetry?: () => void
+  readonly forceShowActions?: boolean
 }) {
   const event = message.event
   if (event) {
@@ -198,7 +207,7 @@ export function OrcaMessageRow({
           </span>
         </header>
         <div className="pivot-conclusion__body native-chat-markdown">
-          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
         </div>
         {artifactCount > 0 && onOpenDeliverables && (
           <footer className="pivot-conclusion__foot">
@@ -217,7 +226,7 @@ export function OrcaMessageRow({
           <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
         </div>
         {bodySummary && bodySummary !== label && (richSummary
-          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
+          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
           : <span className="pivot-step__text">{bodySummary}</span>)}
         {visiblePath && <code className="pivot-step__code">{visiblePath}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
@@ -225,8 +234,10 @@ export function OrcaMessageRow({
   }
   if (message.role === 'user') {
     return (
-      <PromptBubble id={message.id} rawText={message.text} onReedit={onReedit} titles={message.attachmentTitles} body={
-        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+      <PromptBubble id={message.id} rawText={message.text} onReedit={onReedit} onEditSubmit={onEditSubmit}
+        editHint={editHint} allowAttachmentEdit={allowAttachmentEdit} onRetry={onRetry}
+        forceShowActions={forceShowActions} titles={message.attachmentTitles} attachments={message.attachments} body={
+        <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       }>
         {message.retryCount
           ? <small className="delivery" role="status" data-delivery="retry">
@@ -253,7 +264,7 @@ export function OrcaMessageRow({
           </span>
         </header>
         <div className="pivot-conclusion__body native-chat-markdown text-sm break-words">
-          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
         </div>
         {conclusion === 'delivered' && artifactCount > 0 && onOpenDeliverables && (
           <footer className="pivot-conclusion__foot">

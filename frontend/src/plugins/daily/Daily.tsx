@@ -19,6 +19,7 @@ import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { useOrcaDisclosures } from '../../features/mission/OrcaRows'
 import { PromptBubble, type PromptPreview } from '../../features/mission/PromptBubble'
 import { createChatDrafts } from '../../features/mission/chatDrafts'
+import { extractAttachments } from '../../ui/attachmentPreview'
 import { composerModelView } from '../../features/mission/composerModels'
 import { DAILY_MODE_META, DailyModePicker } from './DailyModePicker'
 import { DailyLiveActivity, DailyStarterChips } from './DailyConfigCards'
@@ -151,9 +152,9 @@ function useDailyOutbox(id: string) {
     throw error
   }
 
-  function send(text: string, handles: readonly string[] = [], preview?: PromptPreview, mode?: DailyMode, model?: string | null) {
+  function send(text: string, handles: readonly string[] = [], preview?: PromptPreview, mode?: DailyMode, model?: string | null, replaceFromMessageId?: string) {
     const activeMode = mode && mode !== 'chat' ? mode : undefined
-    const signature = JSON.stringify([text, handles, activeMode ?? null, model ?? null])
+    const signature = JSON.stringify([text, handles, activeMode ?? null, model ?? null, replaceFromMessageId ?? null])
     const key = retryKey(id, signature)
     const retry = retries.get(key)
     const reuse = retry?.signature === signature
@@ -165,7 +166,7 @@ function useDailyOutbox(id: string) {
     retries.delete(key)
     const flight = flightKey(id, client)
     inFlight.current.add(flight)
-    setPending(list => [...list, { thread: id, client, text, preview: reuse ? { titles: preview?.titles ?? [] } : preview }])
+    setPending(list => [...list, { thread: id, client, text, preview: reuse ? { titles: preview?.titles ?? [], attachments: preview?.attachments } : preview }])
     refreshThreadMarkers(id)
     const request = async () => {
       try {
@@ -180,7 +181,7 @@ function useDailyOutbox(id: string) {
           throw new Error(verified.error)
         }
         try {
-          await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })), ...(activeMode ? { mode: activeMode } : {}), ...(model ? { model } : {}) })
+          await api.ask(id, { client_message_id: client, text, attachments: handles.map(handle => ({ handle })), ...(activeMode ? { mode: activeMode } : {}), ...(model ? { model } : {}), ...(replaceFromMessageId ? { replace_from_message_id: replaceFromMessageId } : {}) })
           if (inFlight.current.has(flight)) markAccepted(client)
         } catch (error) {
           if (!inFlight.current.has(flight)) return
@@ -519,6 +520,30 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
   useEffect(() => {
     if (abandonKeys !== null && abandonCount === 0) setAbandonKeys(null)
   }, [abandonKeys, abandonCount])
+  const editMessage = async (target: MessageDto, nextText: string, keptHandles: readonly string[]) => {
+    const keptAttachments = extractAttachments(target, id).filter(item => keptHandles.includes(item.handle))
+    const preview: PromptPreview = { titles: keptAttachments.map(item => item.title), attachments: keptAttachments }
+    if (!cloud) {
+      update(prev => {
+        const idx = prev.findIndex(m => m.id === target.id)
+        return idx >= 0 ? prev.slice(0, idx) : prev
+      })
+      delta({ turn: '', text: '' })
+      setLiveStatus(null)
+    }
+    try {
+      await send(
+        nextText,
+        cloud ? [] : keptHandles,
+        preview,
+        effectiveMode,
+        conversationModel,
+        cloud ? undefined : target.id,
+      )
+    } finally {
+      resync.current()
+    }
+  }
   const confirmAbandon = () => {
     if (abandonTargets?.length) abandonDailyPending(id, abandonTargets)
     setAbandonKeys(null)
@@ -564,15 +589,17 @@ function Conversation({ id, reload, dispatch, settings, autoConfig, pending, rec
               <DailyTurnView
                 key={turn.id}
                 turn={turn}
+                threadId={id}
                 cloud={cloud}
                 isLatest={idx === shownTurns.length - 1 && !active && !pending.length}
+                hasFollowingTurns={idx < shownTurns.length - 1}
                 disclosures={disclosures}
                 proposalBusy={proposalBusy}
                 proposalError={proposalError}
                 onApplyProposal={pid => void actOnProposal(pid, 'apply')}
                 onDismissProposal={pid => void actOnProposal(pid, 'dismiss')}
                 onReconcileProposal={(pid, outcome) => void reconcileProposal(pid, outcome)}
-                onReedit={text => drafts.update(id, { text })}
+                onEditMessage={editMessage}
                 onRetry={!cloud ? (text => { void send(text, [], { titles: [] }, effectiveMode, conversationModel).finally(() => resync.current()) }) : undefined}
               />
             ))}

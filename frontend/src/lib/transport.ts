@@ -630,8 +630,9 @@ export class KernelTransport {
     return this.req(thread ? '/user/daily/' + encodeURIComponent(thread) + '/attachments' : '/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
   }
 
-  attachmentPreview(handle: string): string {
-    return `${this.base}/user/attachments/${encodeURIComponent(handle)}`
+  attachmentPreview(handle: string, dailyThreadId?: string): string {
+    const query = dailyThreadId ? `?thread=${encodeURIComponent(dailyThreadId)}` : ''
+    return `${this.base}/user/attachments/${encodeURIComponent(handle)}${query}`
   }
 
   /** Sole href resolver: backend-root-relative `/api/v1/...` paths are rebased onto this.base; absolute URLs pass through. */

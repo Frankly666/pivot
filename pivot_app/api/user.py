@@ -106,8 +106,10 @@ def _register_attachment_routes(router: APIRouter, ledger: Ledger, settings: App
         return _call(AttachmentStore(ledger, settings).create, sid, body, unquote(x_attachment_name))
     @router.get("/attachments/{handle}", response_class=RawResponse,
                 responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    def preview_attachment(handle: str, sid: str = Depends(derive_session_id)) -> Response:
-        meta, data = _call(AttachmentStore(ledger, settings).read, handle, session_id=sid)
+    def preview_attachment(handle: str, request: Request, thread: uuid.UUID | None = Query(default=None), sid: str = Depends(derive_session_id)) -> Response:
+        from pivot_app.api.daily import owner_prefix
+        target_sid = owner_prefix(request, settings, sid) + str(thread) if thread is not None else sid
+        meta, data = _call(AttachmentStore(ledger, settings).read, handle, session_id=target_sid)
         return Response(content=data, media_type=str(meta["media_type"]), headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store"})
 def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
     try:

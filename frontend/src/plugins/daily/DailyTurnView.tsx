@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
-import { ChevronRight, Pencil, RotateCcw } from 'lucide-react'
+import { ChevronRight, RotateCcw } from 'lucide-react'
 import type { MessageDto } from '../../contracts/api'
 import type { Thread } from '../../contracts/daily'
+import { extractAttachments } from '../../ui/attachmentPreview'
 import { CopyButton } from '../../features/mission/CopyButton'
 import { OrcaMessageRow } from '../../features/mission/OrcaMessageRow'
 import { attachmentTitles } from '../../features/mission/orcaChatMessages'
@@ -108,27 +109,31 @@ function resolveWorkedSeconds(turn: DailyTurn, metaSeconds?: number): number | n
 
 export function DailyTurnView({
   turn,
+  threadId,
   cloud,
   isLatest = false,
+  hasFollowingTurns = false,
   disclosures,
   proposalBusy,
   proposalError,
   onApplyProposal,
   onDismissProposal,
   onReconcileProposal,
-  onReedit,
+  onEditMessage,
   onRetry,
 }: {
   readonly turn: DailyTurn
+  readonly threadId: string
   readonly cloud: boolean
   readonly isLatest?: boolean
+  readonly hasFollowingTurns?: boolean
   readonly disclosures?: DailyDisclosures
   readonly proposalBusy: Readonly<Record<string, boolean>>
   readonly proposalError: Readonly<Record<string, string>>
   readonly onApplyProposal: (id: string) => void
   readonly onDismissProposal: (id: string) => void
   readonly onReconcileProposal: (id: string, outcome: 'confirmed_applied' | 'confirmed_not_applied') => void
-  readonly onReedit: (text: string) => void
+  readonly onEditMessage?: (user: MessageDto, nextText: string, keptHandles: readonly string[]) => Promise<void>
   readonly onRetry?: (text: string) => void
 }) {
   const { user, assistant } = turn
@@ -169,29 +174,14 @@ export function DailyTurnView({
               timestamp: Date.parse(user.created_at),
               tools: [],
               attachmentTitles: attachmentTitles(user),
+              attachments: extractAttachments(user, threadId),
             }}
+            onEditSubmit={onEditMessage ? (nextText, keptHandles) => onEditMessage(user, nextText, keptHandles) : undefined}
+            editHint={!cloud && (assistant || hasFollowingTurns) ? '保存后将从此条重新生成后续回复' : undefined}
+            allowAttachmentEdit={!cloud}
+            onRetry={user.status === 'failed' && onRetry && retryText ? () => onRetry(retryText) : undefined}
+            forceShowActions={user.status === 'failed'}
           />
-          {user.status === 'failed' ? (
-            <div className="daily-msg-actions is-visible" data-failed-actions="">
-              {onRetry && retryText && (
-                <button type="button" className="daily-msg-action is-danger" onClick={() => onRetry(retryText)}>
-                  <RotateCcw size={12} aria-hidden />重试
-                </button>
-              )}
-              <button type="button" className="daily-msg-action" onClick={() => onReedit(user.text)}>
-                <Pencil size={12} aria-hidden />重新编辑
-              </button>
-            </div>
-          ) : (
-            user.text.trim() && (
-              <div className="daily-msg-actions daily-msg-actions--user" data-user-actions="">
-                <CopyButton className="daily-msg-action" text={user.text} label="复制提问" copiedLabel="已复制" />
-                <button type="button" className="daily-msg-action" onClick={() => onReedit(user.text)} aria-label="编辑并填入输入框" title="编辑并填入输入框">
-                  <Pencil size={12} aria-hidden /><span>编辑</span>
-                </button>
-              </div>
-            )
-          )}
         </article>
       )}
 

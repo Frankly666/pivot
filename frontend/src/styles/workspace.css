@@ -15,9 +15,8 @@
 .pivot-workspace [data-native-chat-root] { min-height: 0; flex: 1 1 0%; }
 .pivot-workspace .mc-panel:not([data-state='collapsed']) { width: var(--workspace-sidebar); }
 .pivot-capacity, .pivot-warning { font-size: 12px; color: var(--ds-muted-foreground); padding: 4px 8px; }
-.pivot-attach, .pivot-attachment { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; }
-.pivot-attach:hover, .pivot-attachment { background: var(--surface-inset); }
-.pivot-attachment { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; }
+.pivot-attach { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; }
+.pivot-attach:hover { background: var(--surface-inset); }
 .pivot-empty, .pivot-welcome { max-width: 320px; text-align: center; margin: auto; padding: 24px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
 .pivot-welcome { margin-top: 15vh; }
 .pivot-welcome svg { margin: auto; }
@@ -102,11 +101,11 @@
   border-color: var(--p2-focus-edge, var(--p2-edge-subtle, var(--chat-composer-border)));
   box-shadow: none;
 }
-.pivot-workspace [data-orca-chat] :is(.pivot-attach, .pivot-attachment) {
+.pivot-workspace [data-orca-chat] .pivot-attach {
   border-radius: var(--p2-radius, 7px);
   color: var(--p2-text-secondary, var(--chat-foreground-faint));
 }
-.pivot-workspace [data-orca-chat] :is(.pivot-attach, .pivot-attachment):hover {
+.pivot-workspace [data-orca-chat] .pivot-attach:hover {
   background: var(--p2-hover, var(--surface-inset));
   color: var(--p2-text-primary, var(--chat-foreground));
 }

@@ -1,6 +1,7 @@
 import { type GateDto, type MessageDto, type TaskEventDto, type WorkItemDto } from '../../contracts/api'
 import { cardRetry } from '../../lib/messageDelivery'
 import { eventLabel, isHeartbeatEvent } from '../../lib/labels'
+import { extractAttachments } from '../../ui/attachmentPreview'
 import { orcaMessageTaskRef, type OrcaChatMessage, stamp, compareOrcaMessagesByTime, placeSplitRows, orcaThinking, orcaReasoning, orcaEventThinking, toolCallOf, attachmentTitles } from './orcaChatMessages'
 
 /* ── Layer 2: one task's own conversation ────────────────────────────────── */
@@ -150,6 +151,7 @@ export function orcaTaskMessages(input: {
       delivery: message.status,
       retryCount: cardRetry(message) || undefined,
       attachmentTitles: attachmentTitles(message),
+      attachments: extractAttachments(message),
       timestamp: stamp(message.created_at),
       turnId: message.turn_id,
       state: message.status === 'done' || message.status === 'failed' || message.status === 'aborted'

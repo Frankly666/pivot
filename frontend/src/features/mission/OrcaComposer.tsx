@@ -15,7 +15,9 @@ import { isRestrictedCloud } from '../../lib/cloud'
 import { registerGlobalComposerFocus, restoreGlobalDispatchFocus } from './globalDispatch'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
-import { ArrowUp, BookOpen, Clock3, Ellipsis, FileText, Image as ImageIcon, Plus, SlidersHorizontal, Square, Upload, WifiOff, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Clock3, Ellipsis, Plus, SlidersHorizontal, Square, Upload, WifiOff } from 'lucide-react'
+import { createTransientPreview, isImageAttachment, registerLocalPreview, revokeTransientPreview, toChatAttachment, type UploadingAttachmentPreview } from '../../ui/attachmentPreview'
+import { ComposerAttachmentTray } from '../../ui/ChatMedia'
 import { translate } from '@/i18n/orca-i18n-pivot'
 import { pushProgressToast, updateProgressToast } from '../../ui/CraftToast'
 import { ComposerSlashMenu, getSlashOptions } from './ComposerSlashMenu'
@@ -264,6 +266,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const [workshop, openWorkshop] = useState<{ scope: string; steps: string }>()
   const [machineOpen, setMachineOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [uploadingItems, setUploadingItems] = useState<readonly UploadingAttachmentPreview[]>([])
   const dragDepth = useRef(0)
   const [slashIndex, setSlashIndex] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
@@ -341,6 +344,10 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       drafts.update(scope, { error: '云端 Daily 仅支持 PNG/JPEG 图片附件。' })
       return
     }
+    const tempId = `up-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const isImage = isImageAttachment(file.type, file.name)
+    const previewUrl = isImage ? createTransientPreview(file) : undefined
+    setUploadingItems(prev => [...prev, { tempId, title: file.name, media_type: file.type, size: file.size, previewUrl, isImage }])
     drafts.update(scope, { uploading: true, error: '' })
     const toastId = pushProgressToast(`正在上传 ${file.name}`, 24)
     const tick = typeof window !== 'undefined'
@@ -349,14 +356,19 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
     try {
       const result = await composer.transport.uploadAttachment(file, file.name, undefined, composer.daily)
       if (tick !== undefined) window.clearTimeout(tick)
+      if (previewUrl || isImage) registerLocalPreview(result.handle, previewUrl ?? file)
       drafts.update(scope, { files: [...drafts.read(scope).files, result] })
       updateProgressToast(toastId, { text: `已附加 ${file.name}`, done: true, tone: 'ok' })
     } catch (cause) {
       if (tick !== undefined) window.clearTimeout(tick)
+      revokeTransientPreview(previewUrl)
       const message = cause instanceof Error ? cause.message : '附件上传失败'
       drafts.update(scope, { error: message })
       updateProgressToast(toastId, { text: message, done: true, tone: 'danger' })
-    } finally { drafts.update(scope, { uploading: false }) }
+    } finally {
+      setUploadingItems(prev => prev.filter(item => item.tempId !== tempId))
+      drafts.update(scope, { uploading: false })
+    }
   }
   const send = () => {
     if (disabled) return
@@ -391,7 +403,7 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
       return
     }
     if (!sendDisabled) return drafts.send(scope, (text, handles) =>
-      onSend(text, handles, previewPrompt(textarea.current, files.map(file => file.title))))
+      onSend(text, handles, previewPrompt(textarea.current, files.map(file => file.title), files.map(file => toChatAttachment(file, composer?.daily)))))
   }
   const stop = async () => {
     if (!onStop || offline || stoppingRef.current === turnKey) return
@@ -495,19 +507,21 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
               <span className="truncate" title={todo.source.project ?? undefined}>待办 · {todo.source.project ?? '核对后发送'}</span>
               <button type="button" className="min-h-11 shrink-0 underline" onClick={todo.release}>返回原草稿</button>
             </div>}
-            {files.length > 0 && <div className="orca-files" role="group" aria-label="已添加附件">
-              {files.map((file) => <button key={file.handle} type="button" className="pivot-attachment" title={file.title}
-                onClick={() => drafts.update(scope, { files: files.filter((f) => f.handle !== file.handle) })} aria-label={'移除 ' + file.title}>
-                {file.media_type.startsWith('image/') ? <ImageIcon aria-hidden size={13} strokeWidth={1.6} /> : <FileText aria-hidden size={13} strokeWidth={1.6} />}
-                <span>{file.title}</span><X aria-hidden size={12} strokeWidth={1.75} className="pivot-attachment__x" /></button>)}
-            </div>}
+            {(files.length > 0 || uploadingItems.length > 0) && (
+              <ComposerAttachmentTray
+                files={files}
+                uploadingItems={uploadingItems}
+                dailyThreadId={composer?.daily}
+                onRemove={(handle) => drafts.update(scope, { files: files.filter((f) => f.handle !== handle) })}
+              />
+            )}
             {showOffline && <div className="pivot-warning orca-offline" role="status">
               <WifiOff aria-hidden size={14} /><span>连接中断，草稿保留</span>
               {composer?.onReconnect && <button type="button" onClick={composer.onReconnect}>重新连接</button>}
             </div>}
             {issue && <div className="pivot-warning" role="alert">{issue}</div>}
             {notice?.scope === scope && <p className="tb-command-note" role="status">{notice.text}</p>}
-            {(uploading || stopping) && <div className="pivot-warning" role="status">{stopping ? '正在停止…' : '正在上传…'}</div>}
+            {((uploading && !uploadingItems.length) || stopping) && <div className="pivot-warning" role="status">{stopping ? '正在停止…' : '正在上传…'}</div>}
             {intent !== null && <p className="tb-command-note" role="status">
               {!canSchedule ? '请在工作区快捷输入或总控对话创建计划，当前草稿保留。'
                 : scheduleBlocked ? '计划不能携带附件，请先移除附件。草稿未发送。'
