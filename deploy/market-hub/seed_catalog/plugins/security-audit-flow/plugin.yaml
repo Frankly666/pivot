@@ -1,0 +1,23 @@
+apiVersion: pivot.plugin/v1
+name: security-audit-flow
+version: 1.0.0
+summary: 代码安全与密钥泄漏专项审计工作流
+when_to_use: 当需要排查鉴权越权、注入风险、路径穿越与密钥泄漏时使用
+inputs:
+  target: 仓库目录、PR 或关键模块路径
+outputs:
+  - 分级安全风险清单与修复建议
+access: readonly
+runner:
+  executor: codex
+  model: sonnet
+  timeout_s: 1800
+followups:
+  - id: verify-security-fix
+    label: 复核修复结果
+    plugin: security-audit-flow
+    goal: "复核以下安全修复是否彻底闭环：{result}"
+    "on":
+      - done
+ui:
+  renderer: generic

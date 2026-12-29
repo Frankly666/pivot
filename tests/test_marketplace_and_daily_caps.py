@@ -199,3 +199,74 @@ def test_daily_codex_reads_skill_installs_capability_and_calls_stdio_mcp(databas
         assert any(c["slug"] == "weekly-report-craft" for c in client.get(f"{API}/capabilities").json())
         # Confirm update policy endpoint rejects nothing unexpectedly
         assert json.loads(json.dumps(client.get(f"{API}/marketplace").json()["installed_count"])) == 4
+
+
+def test_standalone_market_hub_and_same_origin_hairpin() -> None:
+    import importlib.util
+    import threading
+    from http.server import ThreadingHTTPServer
+    from types import SimpleNamespace
+    import httpx
+    from pivot_app import marketplace
+
+    from pathlib import Path
+    repo_root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("pivot_market_hub_server", repo_root / "deploy" / "market-hub" / "server.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    seed = repo_root / "deploy" / "market-hub" / "seed_catalog"
+    import yaml
+    for pyaml in sorted((seed / "plugins").glob("*/plugin.yaml")):
+        raw_text = pyaml.read_text(encoding="utf-8")
+        assert mod._parse_yaml_subset(raw_text) == yaml.safe_load(raw_text)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), mod.make_handler(seed, "Test Hub", "https://hub.example.test/market-hub"))
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        health = httpx.get(f"{base}/v1/health", timeout=5.0).json()
+        assert health["ok"] is True and health["registry_version"] == "registry/v1" and health["items"] == 6
+        idx_resp = httpx.get(f"{base}/v1/index.json", timeout=5.0)
+        assert idx_resp.status_code == 200
+        etag = idx_resp.headers["ETag"]
+        assert httpx.get(f"{base}/v1/index.json", headers={"If-None-Match": etag}, timeout=5.0).status_code == 304
+        assert len(httpx.get(f"{base}/v1/search?kind=plugin", timeout=5.0).json()["items"]) == 2
+        assert httpx.get(f"{base}/v1/items/security-audit-flow", timeout=5.0).status_code == 200
+        assert httpx.get(f"{base}/v1/raw/plugin/security-audit-flow/plugin.yaml", timeout=5.0).status_code == 200
+        assert httpx.get(f"{base}/v1/raw/plugin/security-audit-flow/../../secret.py", timeout=5.0).status_code in {400, 403, 404}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # Verify same-origin hairpin fallback only engages when host matches public_origin.
+    calls: list[tuple[str, str | None, str | None]] = []
+    real_get = httpx.Client.get
+
+    def fake_get(self, url, *args, **kwargs):
+        hdrs = kwargs.get("headers") or {}
+        calls.append((str(url), hdrs.get("Host"), hdrs.get("X-Forwarded-Proto")))
+        if str(url).startswith("https://"):
+            raise httpx.ConnectError("no hairpin")
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request("GET", url))
+
+    httpx.Client.get = fake_get  # type: ignore[method-assign]
+    try:
+        resp = marketplace._http_get_public(
+            "https://cvm.example.test/market-hub/v1/index.json",
+            SimpleNamespace(public_origin="https://cvm.example.test"),
+        )
+        assert resp.status_code == 200
+        assert calls[-1] == ("http://127.0.0.1:80/market-hub/v1/index.json", "cvm.example.test", "https")
+        try:
+            marketplace._http_get_public(
+                "https://other.example.test/v1/index.json",
+                SimpleNamespace(public_origin="https://cvm.example.test"),
+            )
+            raise AssertionError("unrelated host must not use loopback fallback")
+        except httpx.ConnectError:
+            pass
+    finally:
+        httpx.Client.get = real_get  # type: ignore[method-assign]

@@ -1,0 +1,23 @@
+apiVersion: pivot.plugin/v1
+name: perf-profile-flow
+version: 1.0.0
+summary: 性能瓶颈排查与前后基准对照工作流
+when_to_use: 当界面掉帧、接口变慢或资源占用升高需要量化排查时使用
+inputs:
+  target: 页面路径、接口或核心模块
+outputs:
+  - Before/After 量化性能报告
+access: readonly
+runner:
+  executor: codex
+  model: sonnet
+  timeout_s: 1800
+followups:
+  - id: recheck-perf
+    label: 复测性能指标
+    plugin: perf-profile-flow
+    goal: "对优化结果执行同口径复测并对比基线：{result}"
+    "on":
+      - done
+ui:
+  renderer: generic

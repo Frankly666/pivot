@@ -224,15 +224,28 @@ def _scan_local_source(src: dict[str, Any]) -> tuple[list[dict[str, Any]], str |
     return items, None
 
 
-def _fetch_http_source(src: dict[str, Any], *, force_refresh: bool) -> tuple[list[dict[str, Any]], str | None]:
+def _http_get_public(url: str, settings: Any = None, *, timeout: float = 8.0) -> httpx.Response:
+    """Fetch a public HTTPS URL; fall back to local ingress only on same-origin hairpin ConnectError."""
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        try:
+            return client.get(url)
+        except httpx.ConnectError:
+            parsed = urlsplit(url)
+            origin = urlsplit(str(getattr(settings, "public_origin", "") or ""))
+            if not (origin.hostname and parsed.hostname and origin.hostname.lower() == parsed.hostname.lower()):
+                raise
+            path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+            return client.get(f"http://127.0.0.1:80{path}", headers={"Host": parsed.hostname, "X-Forwarded-Proto": "https"})
+
+
+def _fetch_http_source(src: dict[str, Any], *, force_refresh: bool, settings: Any = None) -> tuple[list[dict[str, Any]], str | None]:
     sid = str(src["id"])
     cached = _REMOTE_CACHE.get(sid)
     if not force_refresh and cached and cached[0] > time.monotonic():
         return cached[1], cached[2]
     try:
         url = _is_public_https_url(str(src["location"]))
-        with httpx.Client(timeout=8.0, follow_redirects=False) as client:
-            resp = client.get(url)
+        resp = _http_get_public(url, settings, timeout=8.0)
         if resp.status_code >= 400 or len(resp.content) > _MAX_REMOTE_BYTES:
             err = f"HTTP {resp.status_code}" if resp.status_code >= 400 else "目录文件超过 1 MiB"
             _REMOTE_CACHE[sid] = (time.monotonic() + 60.0, [], err)
@@ -288,7 +301,7 @@ def _enrich_item(item: dict[str, Any], installed_map: dict[str, dict[str, Any]],
     }
 
 
-def _collect_all_raw(ledger: Any, plugins: Any, *, force_refresh: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _collect_all_raw(ledger: Any, plugins: Any, *, force_refresh: bool, settings: Any = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     items = [_normalize_entry(dict(raw), BUILTIN_CATALOG_ID, BUILTIN_CATALOG_NAME) for raw in BUILTIN_MARKETPLACE_ITEMS]
     collected = [i for i in items if i is not None]
     for entry in (builtin_plugin_skills(plugins) if plugins else []):
@@ -299,18 +312,18 @@ def _collect_all_raw(ledger: Any, plugins: Any, *, force_refresh: bool) -> tuple
     for src in list_sources(ledger):
         if not src.get("enabled", True):
             continue
-        found, err = _scan_local_source(src) if src.get("kind") == "local_dir" else _fetch_http_source(src, force_refresh=force_refresh)
+        found, err = _scan_local_source(src) if src.get("kind") == "local_dir" else _fetch_http_source(src, force_refresh=force_refresh, settings=settings)
         collected.extend(found)
         sources_view.append({**src, "count": len(found), "error": err})
     return collected, sources_view
 
 
-def build_marketplace_snapshot(ledger: Any, plugins: Any, _settings: Any, *, force_refresh: bool = False) -> dict[str, Any]:
+def build_marketplace_snapshot(ledger: Any, plugins: Any, settings: Any, *, force_refresh: bool = False) -> dict[str, Any]:
     with ledger.readonly() as db:
         installed_map = {r.key: dict(r.value or {}) for r in db.scalars(select(S.Setting).where(S.Setting.namespace == CAPABILITY_NS)).all()}
         plugin_map = {f"plugin:{r.key}": dict(r.value or {}) for r in db.scalars(select(S.Setting).where(S.Setting.namespace == MARKETPLACE_PLUGIN_NS)).all()}
     installed_map.update(plugin_map)
-    collected, sources_view = _collect_all_raw(ledger, plugins, force_refresh=force_refresh)
+    collected, sources_view = _collect_all_raw(ledger, plugins, force_refresh=force_refresh, settings=settings)
     seen_ids: set[str] = set()
     enriched: list[dict[str, Any]] = []
     matched_keys: set[str] = set()
@@ -339,10 +352,9 @@ def build_marketplace_snapshot(ledger: Any, plugins: Any, _settings: Any, *, for
     }
 
 
-def _definition_from_url(url: str) -> dict[str, Any]:
+def _definition_from_url(url: str, settings: Any = None) -> dict[str, Any]:
     safe_url = _is_public_https_url(url)
-    with httpx.Client(timeout=10.0, follow_redirects=False) as client:
-        resp = client.get(safe_url)
+    resp = _http_get_public(safe_url, settings, timeout=10.0)
     if resp.status_code >= 400 or len(resp.content) > _MAX_REMOTE_BYTES:
         raise LedgerError("fetch_failed", f"拉取失败（HTTP {resp.status_code}）。", status=502)
     text = resp.text
@@ -379,7 +391,7 @@ def install_marketplace_item(
 ) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     if item_id:
-        collected, _ = _collect_all_raw(ledger, plugins, force_refresh=False)
+        collected, _ = _collect_all_raw(ledger, plugins, force_refresh=False, settings=settings)
         found = next((x for x in collected if x["id"] == item_id), None)
         if found is None:
             raise LedgerError("not_found", f"未在商城目录中找到：{item_id}", status=404)
@@ -395,7 +407,7 @@ def install_marketplace_item(
             body["command"], body["args"] = found["command"], found["args"]
         meta = {"marketplace_id": found["id"], "catalog_id": found["catalog_id"], "version": found["version"], "source_url": found.get("source_url") or ""}
     elif url:
-        raw_def = _definition_from_url(url)
+        raw_def = _definition_from_url(url, settings)
         meta = {"source_url": raw_def.pop("source_url", url), "version": str(raw_def.pop("version", "1.0.0"))}
         body = {**raw_def, "enabled": auto_enable, "auto_attach": True}
     elif isinstance(definition, dict):
