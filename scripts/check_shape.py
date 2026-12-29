@@ -96,18 +96,8 @@ ALLOWED_ENV_FILES = {
 }
 MAX_FILE_LINES = 400
 MAX_FUNC_LINES = 60
-VENDOR_HOSTS = {
-    "frontend/src/features/mission/OrcaChatTranscript.tsx",
-    "frontend/src/features/mission/OrcaComposer.tsx",
-    "frontend/src/features/mission/OrcaMessageRow.tsx",
-    "frontend/src/features/mission/OrcaRows.tsx",
-    "frontend/src/features/mission/OrcaWorkerDock.tsx",
-    "frontend/src/features/mission/OrcaWorkerSheet.tsx",
-    "frontend/src/features/mission/TaskGitDiff.tsx",
-    "frontend/src/features/mission/XtermHost.tsx",
-    "frontend/src/features/mission/orcaChatMessages.ts",
-    "frontend/src/features/mission/orcaToolRunSentence.ts",
-}
+VENDOR_HOSTS = set()
+
 GENERATED_FRONTEND_INPUTS = {
     "frontend/src/styles/tailwind.orca.entry.css",
 }
@@ -381,7 +371,7 @@ def check_frontend(violations: list[str]) -> None:
     if entry.exists():
         seen: set[Path] = set()
         queue = [entry.resolve()]
-        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*)|@/(?:[^"']+))["']""")
+        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*))["']""")
         css_imp_re = re.compile(r"""@import\s+(?:url\(\s*)?["'](\.[^"']+)["'](?:\s*\))?""")
         while queue:
             cur = queue.pop()
@@ -394,8 +384,7 @@ def check_frontend(violations: list[str]) -> None:
                     # Vite's only checked-in alias points at the Orca renderer
                     # root. Resolve it here so the dead-module audit follows
                     # the same graph as the production bundler.
-                    base = ((fe_src / "vendor/orca/src/renderer/src" / clean_spec[2:])
-                            if clean_spec.startswith("@/") else (cur.parent / clean_spec)).resolve()
+                    base = (cur.parent / clean_spec).resolve()
                     for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
                         if cand.is_file():
                             queue.append(cand)

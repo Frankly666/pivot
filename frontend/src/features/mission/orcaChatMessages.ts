@@ -1,6 +1,6 @@
 import { type MessageDto, type TaskEventDto, type WorkItemDto } from '../../contracts/api'
 import { type ChatAttachmentItem } from '../../ui/attachmentPreview'
-import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
+import { formatNativeChatDuration } from '../../shared/orca/duration'
 
 /** Orca's conversation scope: `MessageSubmissionDto.task_ref` reaches the
  * kernel as a `MessageDto.blocks[].task_ref` (today `task_id` inside a

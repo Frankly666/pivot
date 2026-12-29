@@ -3,7 +3,7 @@ import type { TerminalSessionDto } from '../../contracts/api'
 import type { TerminalTarget } from './terminalTarget'
 import type { KernelTransport } from '../../lib/transport'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
-import { DEFAULT_TERMINAL_THEMES } from '../../vendor/orca/src/shared/terminal-themes/defaults'
+import { DEFAULT_TERMINAL_THEMES } from '../../shared/orca/terminalThemes'
 import '@xterm/xterm/css/xterm.css'
 
 export interface XtermHostProps {

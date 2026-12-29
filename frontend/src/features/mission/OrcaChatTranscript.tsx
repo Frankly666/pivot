@@ -8,9 +8,8 @@ import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import { AgentCurveLoader } from '../../ui/AgentCurveLoader'
 import { ChatTurnNav, type ChatTurnNavSource } from '../../ui/ChatTurnNav'
 import { shortModelId } from './composerModels'
-import { cn } from '@/lib/class-names'
-import { translate, i18n } from '@/i18n/orca-i18n-pivot'
-import { components } from '@/i18n/locales/zh.json'
+import { cn } from '../../shared/orca/classNames'
+import { translate } from '../../shared/orca/i18n'
 import type { TurnStatusView } from '../../lib/turnStatus'
 import { type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, type OrcaWorkerGroup, compareWorkerDockCardRows, orcaWorkerCounts, workerDockChipLabel, workerDockGlyph, workerDockSummary } from './orcaChatAdapter'
 import { activityRows, classifyTaskTranscript } from './chatLifecycle'
@@ -25,13 +24,6 @@ import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
 import { type ComposerContext, OrcaComposer } from './OrcaComposer'
 import './orcaTranscript.css'
-
-// Orca's own catalog loader feeds Electron `?url` assets; in Pivot2 the vendored
-// zh catalog is added in-memory through the same i18n instance `translate()` reads.
-if (!i18n.hasResourceBundle('zh', 'translation')) {
-  i18n.addResourceBundle('zh', 'translation', { components: { 'native-chat': components['native-chat'] } }, false, false, { skipCopy: true })
-}
-void i18n.changeLanguage('zh')
 
 const NATIVE_CHAT_APPEARANCE_ROOT_CLASS = 'native-chat-appearance bg-chat-canvas'
 

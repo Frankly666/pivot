@@ -1,12 +1,12 @@
 /* P0 dialog-orca · Orca's `native-chat-tool-run-label.ts` clause/pair/list words,
  * wired to Pivot2's in-memory Orca i18n instance instead of Orca Electron's
  * `getIntlLocale`. Copy, plural keys and join order are Orca's own zh catalog. */
-import { translate } from '@/i18n/orca-i18n-pivot'
+import { translate } from '../../shared/orca/i18n'
 import {
   nativeChatToolRunSentence as sharedSentence,
   type NativeChatToolRunSentenceWords,
-} from '../../vendor/orca/src/shared/native-chat/tools/native-chat-tool-run-sentence'
-import type { NativeChatBlock } from '../../vendor/orca/src/shared/native-chat/native-chat-types'
+} from '../../shared/orca/toolRunSentence'
+import type { NativeChatBlock } from '../../shared/orca/blockTypes'
 
 const CATEGORY_KEYS: Readonly<Record<string, string>> = {
   read: 'runRead', search: 'runSearch', listFiles: 'runListFiles', unknown: 'runCommand',

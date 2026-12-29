@@ -18,11 +18,7 @@ const EXCLUDED_CSS = new Set([
   'styles/tailwind.orca.entry.css',
 ])
 const EXTRA_SCAN_PATHS = [
-  'vendor/orca/src/renderer/src/components/ui/collapsible.tsx',
-  'vendor/orca/src/renderer/src/lib/class-names.ts',
-  'vendor/orca/src/shared/native-chat',
-  'vendor/orca/src/shared/orchestration',
-  'vendor/orca/src/shared/dock',
+  'shared/orca',
 ]
 const SCAN_EXTS = new Set(['.ts', '.tsx', '.css'])
 const TOKEN_RE = /[A-Za-z0-9_:/\[\].%(),@'"+=*&>~-]*[A-Za-z0-9_\-\]][A-Za-z0-9_:/\[\].%(),@'"+=*&>~-]*/g

@@ -10,6 +10,7 @@ const local = id => relative(root, id).split(sep).join('/')
 const vendor = file => file.startsWith('src/vendor/')
 const modules = {}
 await build({
+  configLoader: 'runner',
   logLevel: 'warn',
   build: { write: false },
   plugins: [{
@@ -46,7 +47,7 @@ function typeClosure(files = []) {
 try {
   const app = typeClosure()
   const roots = new Set([...app, ...Object.keys(modules)])
-  const tests = globSync('src/vendor/orca/**/*.{test,spec}.{ts,tsx}')
+  const tests = globSync('src/**/*.{test,spec}.{ts,tsx}')
     .filter(file => roots.has(file.split(sep).join('/').replace(/\.(test|spec)\./, '.')))
     .map(file => resolve(file))
   const withUpstreamTests = typeClosure(tests)
