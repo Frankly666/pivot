@@ -1486,6 +1486,104 @@
         "title": "LocalSetupResult",
         "type": "object"
       },
+      "MarketplaceInstallReq": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_enable": {
+            "default": true,
+            "title": "Auto Enable",
+            "type": "boolean"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "MarketplaceInstallReq",
+        "type": "object"
+      },
+      "MarketplacePolicyReq": {
+        "additionalProperties": false,
+        "properties": {
+          "update_policy": {
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "title": "Update Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "update_policy"
+        ],
+        "title": "MarketplacePolicyReq",
+        "type": "object"
+      },
+      "MarketplaceSourceReq": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "http",
+            "enum": [
+              "http",
+              "local_dir"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Location",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 48,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "location"
+        ],
+        "title": "MarketplaceSourceReq",
+        "type": "object"
+      },
       "MessageReceipt": {
         "properties": {
           "client_message_id": {
@@ -6201,6 +6299,272 @@
           }
         },
         "summary": "Revoke Join Code",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/marketplace": {
+      "get": {
+        "operationId": "get_marketplace_api_v1_user_marketplace_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Force Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Marketplace Api V1 User Marketplace Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Marketplace",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/marketplace/install": {
+      "post": {
+        "operationId": "post_marketplace_install_api_v1_user_marketplace_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplaceInstallReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Marketplace Install Api V1 User Marketplace Install Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Marketplace Install",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/marketplace/policy": {
+      "put": {
+        "operationId": "put_marketplace_policy_api_v1_user_marketplace_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplacePolicyReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Marketplace Policy Api V1 User Marketplace Policy Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Marketplace Policy",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/marketplace/sources": {
+      "post": {
+        "operationId": "post_marketplace_source_api_v1_user_marketplace_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplaceSourceReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Marketplace Source Api V1 User Marketplace Sources Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Marketplace Source",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/marketplace/sources/{source_id}": {
+      "delete": {
+        "operationId": "delete_marketplace_source_api_v1_user_marketplace_sources__source_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Marketplace Source Api V1 User Marketplace Sources  Source Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Marketplace Source",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/mcp/tools": {
+      "get": {
+        "operationId": "get_mcp_tools_api_v1_user_mcp_tools_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force_refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Force Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Mcp Tools Api V1 User Mcp Tools Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Mcp Tools",
         "tags": [
           "user"
         ]

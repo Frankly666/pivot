@@ -318,12 +318,14 @@ def make_user_router( ledger: Ledger, plugins: PluginRegistry, runner: TurnRunne
         from pivot_app.api.conversation_drafts import register_conversation_drafts
         from pivot_app.api.executors import register_executor_routes
         from pivot_app.api.git_evidence import register_owner_git_evidence
+        from pivot_app.api.marketplace_routes import register_marketplace_routes
         from pivot_app.api.schedules import register_schedules
         from pivot_app.api.takeover import register_takeover_routes
         from pivot_app.api.workflow_imports import register_workflow_imports
         from pivot_app.terminals import TerminalRegistry
         register_executor_routes(router, ledger, settings, catalog, local_worker, bus=bus)
         register_capability_routes(router, ledger, plugins, settings)
+        register_marketplace_routes(router, ledger, plugins, settings, bus=bus)
         register_conversation_drafts(router, ledger, settings, plugins)
         register_workflow_imports(router, ledger, plugins, settings)
         register_schedules(router, ledger, settings)

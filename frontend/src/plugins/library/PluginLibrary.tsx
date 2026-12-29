@@ -4,15 +4,18 @@ import type { ScreenProps } from '../../registry/types'
 import { researchShortcut } from '../../registry/contributions'
 import type { PluginCatalogDto } from '../../contracts/api'
 import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../../contracts/workflow'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { KernelTransport } from '../../lib/transport'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import Capabilities from '../capabilities/Capabilities'
+import { SkillMcpMarketplace } from '../capabilities/SkillMcpMarketplace'
 import { HostExtensionsPanel } from './HostExtensionsPanel'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
 import './library.css'
 
 const tabs = [
+  ['marketplace', '能力商城'],
   ['registered', '任务插件'],
   ['private', '已导入'],
   ['capabilities', '技能与工具'],
@@ -189,9 +192,9 @@ function Catalog({ api, privateList, importing, closeImport, snapshot, registere
   </>
 }
 
-export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
+export default function PluginLibrary({ view, registeredDetail, mission }: ScreenProps) {
   const [api] = useState(() => new KernelTransport())
-  const [tab, setTab] = useState<Tab>('registered')
+  const [tab, setTab] = useState<Tab>(() => isRestrictedCloud() ? 'registered' : 'marketplace')
   const [importing, setImporting] = useState(false)
   const id = useId()
   const opener = useRef<HTMLButtonElement>(null)
@@ -232,9 +235,9 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
     setImporting(false)
     requestAnimationFrame(() => opener.current?.focus())
   }
-  return <PluginPage className="plugin-library" frameClassName="pl-frame" data-plugin-library=""
+  return <PluginPage className="plugin-library" frameClassName={tab === 'marketplace' ? 'pl-frame pl-frame--wide' : 'pl-frame'} data-plugin-library=""
     icon={Blocks} title="插件" description="管理任务插件、已导入工作流、技能与工具。"
-    actions={<button ref={opener} className="p2p-btn p2p-btn--primary pl-primary" type="button"
+    actions={tab === 'marketplace' ? undefined : <button ref={opener} className="p2p-btn p2p-btn--primary pl-primary" type="button"
       aria-expanded={importing} disabled={tab === 'capabilities'}
       onClick={() => { setTab('private'); setImporting(!importing) }}>
       {importing ? '查看私有清单' : <><Upload aria-hidden size={16} />导入工作流</>}
@@ -267,7 +270,9 @@ export default function PluginLibrary({ view, registeredDetail }: ScreenProps) {
     </div>
     {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-panel-${key}`}
       aria-labelledby={`${id}-${key}`} hidden={tab !== key} className="pl-panel">
-      {tab === key && (tab === 'capabilities' ? <Capabilities /> : tab === 'host' ? <HostExtensionsPanel api={api} /> : <Catalog
+      {tab === key && (tab === 'marketplace' ? <SkillMcpMarketplace api={api} onOpenDailyConfig={mission?.onOpenDailyConfig} />
+        : tab === 'capabilities' ? <Capabilities mission={mission} />
+        : tab === 'host' ? <HostExtensionsPanel api={api} /> : <Catalog
         api={api} snapshot={view.plugins} registeredDetail={registeredDetail}
         privateList={tab === 'private'} importing={importing} closeImport={closeImport}
         offline={view.connected === false} />)}

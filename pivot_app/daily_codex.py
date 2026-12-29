@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from pivot_app.actions import publish_task
+from pivot_app.daily_capabilities import build_daily_skill_prompt, capability_tool_label, daily_capability_tools
 from pivot_app.daily_config import (InspectInput, ProposeInput, _DailyLiveEmitter, _config_snapshot, _tool_status_label, build_proposal)
 from pivot_app.executor_catalog import ALL_EXECUTOR_IDS, augmented_path
 from pivot_app.turns import plugin_task_spec
@@ -234,6 +235,9 @@ def _handle_tasks(ctx: dict[str, Any], inp: ManageTasksInput) -> tuple[str, str]
 
 def _codex_label(name: str, data: dict[str, Any] | None, *, done: bool = False, failed: bool = False) -> str:
     d = data or {}
+    cap_label = capability_tool_label(name, d, done=done, failed=failed)
+    if cap_label is not None:
+        return cap_label
     mapping = {
         "run_command": ("运行命令", str(d.get("command") or "")[:40]),
         "read_file": ("读取文件", str(d.get("path") or "")),
@@ -359,8 +363,8 @@ def _codex_transcript(ctx: dict[str, Any], message: Any) -> list[dict[str, Any]]
     return [*transcript, {"role": "user", "content": [*content.blocks, {"type": "text", "text": prompt}]}]
 
 
-def _codex_system(workspace: Path) -> str:
-    return (
+def _codex_system(workspace: Path, extra_context: str = "") -> str:
+    base = (
         f"你是 Pivot 的 Codex 级工作与机器助手。当前默认工作区：{workspace}。\n"
         "你可以直接调用 run_command 在机器上运行命令，用 read_file/write_file/list_files/search_files "
         "读写工作区文件、处理办公与开发任务，用 manage_tasks 查看或创建看板任务，"
@@ -372,6 +376,7 @@ def _codex_system(workspace: Path) -> str:
         f"3. {workspace}/.local/bin 已加入 PATH 且 Pivot 会自动探测该目录；安装任何 CLI 并确认 --version 后，须立即调用 auto_configure_pivot 一次性启用并绑定模型与 worktree 权限（切勿让用户手动改 PATH 或为新装 CLI 生成单条确认卡）。\n"
         "4. propose_config_change 返回 queued: true 后须立即用中文总结并结束本轮，切勿重复提议；先查看真实结果再汇报，不要编造输出。"
     )
+    return f"{base}\n\n{extra_context}" if extra_context else base
 
 
 async def _finalize_codex_reply(stream: Any, system: str, runs: list[dict[str, Any]],
@@ -409,15 +414,16 @@ async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attem
     ctx = {"ledger": runner._ledger, "settings": runner._settings, "catalog": runner._catalog,
            "plugins": runner._plugins, "bus": runner._bus, "local_worker": getattr(runner, "_local_worker", None)}
     workspace = resolve_workspace(runner._settings)
-    system = _codex_system(workspace)
     runs, traces, proposals, audit = [], [], [], []
+    cap_tools, live_mcps = await daily_capability_tools(ctx, workspace, runs)
+    system = _codex_system(workspace, build_daily_skill_prompt(ctx["ledger"], workspace, live_mcps))
     cancel = runner._aborts.setdefault(message.turn_id, asyncio.Event())
     live = _DailyLiveEmitter(runner._bus, message.session_id, message.turn_id, "codex", label_fn=_codex_label)
     live.publish("connecting", "正在连接模型并分析需求…", force=True)
     parts, usage, overflow, stopped = [], {}, False, False
     try:
         async for ev in run_turn(system, _codex_transcript(ctx, message),
-                                 _codex_tools(ctx, workspace, cancel, runs, traces, proposals),
+                                 [*_codex_tools(ctx, workspace, cancel, runs, traces, proposals), *cap_tools],
                                  stream, cancel_event=cancel, max_rounds=14, max_tool_batch=24, on_live=live.on_live):
             if time.monotonic() - started_at >= CODEX_SOFT_BUDGET_S and (runs or traces or proposals):
                 overflow = True; break

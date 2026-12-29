@@ -48,10 +48,12 @@ def _setup_executors(host: PluginHost, scope: EffectScope) -> None:
 def _setup_capabilities(host: PluginHost, scope: EffectScope) -> None:
     from pivot_app.api.capability_routes import register_capability_routes
     from pivot_app.api.conversation_drafts import register_conversation_drafts
+    from pivot_app.api.marketplace_routes import register_marketplace_routes
     from pivot_app.api.workflow_imports import register_workflow_imports
     router, ledger = host.service("user_router"), host.service("ledger")
     plugins, settings = host.service("plugins"), host.service("settings")
     register_capability_routes(router, ledger, plugins, settings)
+    register_marketplace_routes(router, ledger, plugins, settings, bus=host.service("bus"))
     register_conversation_drafts(router, ledger, settings, plugins)
     register_workflow_imports(router, ledger, plugins, settings)
 def _setup_takeover(host: PluginHost, scope: EffectScope) -> None:
@@ -74,7 +76,7 @@ def _setup_schedules(host: PluginHost, scope: EffectScope) -> None:
 CoreLoopsPlugin = _feature("CoreLoopsPlugin", "core-loops",
     ("app", "settings", "ledger", "runner", "terminals", "local_worker"), _setup_core)
 ExecutorsFeaturePlugin = _feature("ExecutorsFeaturePlugin", "executors", ("user_router", "ledger", "settings", "catalog", "local_worker"), _setup_executors)
-CapabilitiesFeaturePlugin = _feature("CapabilitiesFeaturePlugin", "capabilities", ("user_router", "ledger", "plugins", "settings"), _setup_capabilities)
+CapabilitiesFeaturePlugin = _feature("CapabilitiesFeaturePlugin", "capabilities", ("user_router", "ledger", "plugins", "settings", "bus"), _setup_capabilities)
 TakeoverFeaturePlugin = _feature("TakeoverFeaturePlugin", "takeover", ("user_router", "ledger", "settings", "terminals"), _setup_takeover)
 FeedbackFeaturePlugin = _feature("FeedbackFeaturePlugin", "feedback", ("app", "ledger", "settings", "catalog"), _setup_feedback, ("feedback",))
 SchedulesFeaturePlugin = _feature("SchedulesFeaturePlugin", "schedules", ("user_router", "ledger", "settings"), _setup_schedules)

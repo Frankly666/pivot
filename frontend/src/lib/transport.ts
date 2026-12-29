@@ -3,6 +3,7 @@ import { visit } from 'jsonc-parser'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { CapabilityView, CapabilityWrite, Kind, Tier } from '../contracts/capabilities'
+import type { MarketplaceInstallReq, MarketplaceInstallResult, MarketplaceSnapshot, MarketplaceSource, MarketplaceUpdatePolicy, McpLiveServer } from '../contracts/marketplace'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
@@ -1018,6 +1019,30 @@ export class KernelTransport {
 
   listJoinCodes(): Promise<readonly { code_id: string; created_at: string; expires_at: string; remaining: number; note: string; classes: string[] }[]> {
     return this.req('/user/join-codes')
+  }
+
+  fetchMarketplace(forceRefresh = false, signal?: AbortSignal): Promise<MarketplaceSnapshot> {
+    return this.req<MarketplaceSnapshot>(`/user/marketplace${forceRefresh ? '?force_refresh=true' : ''}`, { signal, cache: 'no-store' })
+  }
+
+  installMarketplaceItem(req: MarketplaceInstallReq): Promise<MarketplaceInstallResult> {
+    return this.req<MarketplaceInstallResult>('/user/marketplace/install', { method: 'POST', body: JSON.stringify(req) })
+  }
+
+  addMarketplaceSource(req: { name: string; kind: 'http' | 'local_dir'; location: string }): Promise<MarketplaceSource> {
+    return this.req<MarketplaceSource>('/user/marketplace/sources', { method: 'POST', body: JSON.stringify(req) })
+  }
+
+  removeMarketplaceSource(sourceId: string): Promise<{ id: string; deleted: boolean }> {
+    return this.req<{ id: string; deleted: boolean }>(`/user/marketplace/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
+  }
+
+  setMarketplacePolicy(update_policy: MarketplaceUpdatePolicy): Promise<{ update_policy: MarketplaceUpdatePolicy }> {
+    return this.req<{ update_policy: MarketplaceUpdatePolicy }>('/user/marketplace/policy', { method: 'PUT', body: JSON.stringify({ update_policy }) })
+  }
+
+  fetchLiveMcpTools(signal?: AbortSignal): Promise<readonly McpLiveServer[]> {
+    return this.req<readonly McpLiveServer[]>('/user/mcp/tools', { signal, cache: 'no-store' })
   }
 
   revokeJoinCode(codeId: string): Promise<{ code_id: string; revoked: boolean }> {

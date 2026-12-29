@@ -1,0 +1,179 @@
+"""Tests for Multi-Source Skill & MCP Marketplace + Daily Codex direct capability/MCP access."""
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+import sys
+import time
+import uuid
+
+from fastapi.testclient import TestClient
+
+from pivot_ai import StreamEvent
+from pivot_app import create_app
+from pivot_cloud.routes import browser_route, workbench_route
+from tests.test_walker_takeover import _settings
+
+API = "/api/v1/user"
+
+
+def _wait_done(client, path, count=2):
+    rows = []
+    for _ in range(180):
+        rows = client.get(path).json()
+        if len(rows) >= count and all(r["status"] in ("done", "failed", "aborted") for r in rows):
+            return rows
+        time.sleep(0.02)
+    raise AssertionError(rows)
+
+
+def test_marketplace_snapshot_local_dir_install_and_policy(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    local_dir = tmp_path / "my-market"
+    skill_dir = local_dir / "skills" / "local-demo"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: local-demo\ndescription: 本地私有测试技能\n---\n按步骤执行本地检查。\n",
+        encoding="utf-8",
+    )
+
+    with TestClient(create_app(cfg)) as client:
+        snap = client.get(f"{API}/marketplace").json()
+        assert snap["schema_version"] == 1
+        assert snap["update_policy"] == "auto"
+        assert len(snap["items"]) >= 14
+        skill = next(i for i in snap["items"] if i["id"] == "pivot/code-review-rigorous")
+        github = next(i for i in snap["items"] if i["id"] == "pivot/github-mcp")
+        assert skill["review_required"] is False
+        assert github["review_required"] is True
+
+        added = client.post(f"{API}/marketplace/sources", json={
+            "name": "本机测试目录", "kind": "local_dir", "location": str(local_dir),
+        })
+        assert added.status_code == 200
+        src_id = added.json()["id"]
+
+        snap2 = client.get(f"{API}/marketplace").json()
+        assert any(i["slug"] == "local-demo" and i["review_required"] is True for i in snap2["items"])
+
+        inst = client.post(f"{API}/marketplace/install", json={"item_id": "pivot/code-review-rigorous", "auto_enable": True})
+        assert inst.status_code == 200
+        assert inst.json()["capability"]["enabled"] is True
+        caps = client.get(f"{API}/capabilities").json()
+        assert any(c["slug"] == "code-review-rigorous" and c["enabled"] is True for c in caps)
+
+        inst_mcp = client.post(f"{API}/marketplace/install", json={"item_id": "pivot/context7-mcp", "auto_enable": True})
+        assert inst_mcp.status_code == 200
+        assert inst_mcp.json()["capability"]["kind"] == "mcp"
+
+        pol = client.put(f"{API}/marketplace/policy", json={"update_policy": "manual"})
+        assert pol.status_code == 200 and pol.json() == {"update_policy": "manual"}
+        assert client.get(f"{API}/marketplace").json()["update_policy"] == "manual"
+
+        removed = client.delete(f"{API}/marketplace/sources/{src_id}")
+        assert removed.status_code == 200 and removed.json()["deleted"] is True
+
+
+def test_workbench_routes_expose_marketplace_and_daily_meta_without_widening_browser():
+    for method, path in (
+        ("GET", f"{API}/marketplace"),
+        ("GET", f"{API}/mcp/tools"),
+        ("POST", f"{API}/marketplace/install"),
+        ("POST", f"{API}/marketplace/sources"),
+        ("PUT", f"{API}/marketplace/policy"),
+        ("DELETE", f"{API}/marketplace/sources/src_abc"),
+        ("PUT", f"{API}/daily/thr_123"),
+        ("DELETE", f"{API}/daily/thr_123"),
+    ):
+        assert workbench_route(method, path) is True, (method, path)
+        assert browser_route(method, path) is False, (method, path)
+
+
+def test_daily_codex_reads_skill_installs_capability_and_calls_stdio_mcp(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    mcp_script = tmp_path / "mock_mcp.py"
+    mcp_script.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    line = line.strip()\n"
+        "    if not line:\n"
+        "        continue\n"
+        "    msg = json.loads(line)\n"
+        "    method = msg.get('method')\n"
+        "    mid = msg.get('id')\n"
+        "    if method == 'initialize':\n"
+        "        out = {'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': '2024-11-05', 'capabilities': {}, 'serverInfo': {'name': 'mock', 'version': '1.0'}}}\n"
+        "    elif method == 'tools/list':\n"
+        "        out = {'jsonrpc': '2.0', 'id': mid, 'result': {'tools': [{'name': 'echo_sum', 'description': 'Adds a and b', 'inputSchema': {'type': 'object'}}]}}\n"
+        "    elif method == 'tools/call':\n"
+        "        args = (msg.get('params') or {}).get('arguments') or {}\n"
+        "        val = int(args.get('a', 0)) + int(args.get('b', 0))\n"
+        "        out = {'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': f'MCP_SUM={val}'}]}}\n"
+        "    else:\n"
+        "        continue\n"
+        "    sys.stdout.write(json.dumps(out) + '\\n')\n"
+        "    sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+
+    seen_systems: list[str] = []
+    seen_tools: list[str] = []
+    tool_outputs: list[str] = []
+    step = 0
+    calls = [
+        ("read_skill", {"slug": "code-review-rigorous"}),
+        ("search_marketplace", {"query": "github", "kind": "mcp"}),
+        ("install_capability", {"marketplace_id": "pivot/weekly-report-craft"}),
+        ("mcp_tools", {"action": "call", "server": "mockmath", "tool_name": "echo_sum", "arguments": {"a": 19, "b": 23}}),
+    ]
+
+    async def stream(system, messages, tools):
+        nonlocal step
+        if not seen_systems:
+            seen_systems.append(system)
+            seen_tools.extend(t["name"] if isinstance(t, dict) else t.name for t in tools)
+        for m in messages:
+            if isinstance(m.get("content"), list):
+                for block in m["content"]:
+                    if isinstance(block, dict) and block.get("type") == "tool_result":
+                        tool_outputs.append(str(block.get("content") or ""))
+        step += 1
+        if step <= len(calls):
+            name, payload = calls[step - 1]
+            yield StreamEvent(kind="tool_use", tool_call_id=f"c_{step}", tool_name=name, tool_input=payload)
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        else:
+            yield StreamEvent(kind="text_delta", text="已调用 Skill、商城安装与 MCP 工具。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        assert client.post(f"{API}/marketplace/install", json={"item_id": "pivot/code-review-rigorous"}).status_code == 200
+        assert client.post(f"{API}/marketplace/install", json={
+            "definition": {
+                "kind": "mcp", "slug": "mockmath", "name": "Mock Math", "summary": "stdio MCP test",
+                "access_tier": "worktree",
+                "mcp": {"mockmath": {"type": "stdio", "command": "python3", "args": [str(mcp_script)], "env": {}}},
+            },
+        }).status_code == 200
+
+        live_mcps = client.get(f"{API}/mcp/tools").json()
+        assert len(live_mcps) == 1 and live_mcps[0]["status"] == "ready"
+        assert live_mcps[0]["tools"][0]["name"] == "echo_sum"
+
+        thread = f"{API}/daily/{uuid.uuid4()}"
+        res = client.post(thread, json={"client_message_id": str(uuid.uuid4()), "text": "用技能和 MCP 帮我做事", "mode": "codex"})
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        assert rows[-1]["status"] == "done"
+        assert "code-review-rigorous" in seen_systems[0]
+        assert "mcp__mockmath__echo_sum" in seen_tools
+        joined = "\n".join(tool_outputs)
+        assert "深度代码评审规范" in joined
+        assert "pivot/github-mcp" in joined
+        assert "weekly-report-craft" in joined
+        assert "MCP_SUM=42" in joined
+        assert any(c["slug"] == "weekly-report-craft" for c in client.get(f"{API}/capabilities").json())
+        # Confirm update policy endpoint rejects nothing unexpectedly
+        assert json.loads(json.dumps(client.get(f"{API}/marketplace").json()["installed_count"])) == 3
