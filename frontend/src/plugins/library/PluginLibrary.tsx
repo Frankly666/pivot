@@ -128,7 +128,7 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
   const refreshButton = <button type="button" className="mp-icon-btn" aria-label="刷新目录" title="刷新目录" disabled={pending} onClick={refresh}>
     <RefreshCw size={16} aria-hidden className={pending ? 'p2p-spin' : undefined} />
   </button>
-  return <PluginPage className="plugin-library" frameClassName="pl-frame" data-plugin-library=""
+  return <PluginPage className="plugin-library" frameClassName="pl-frame pl-frame--wide" data-plugin-library=""
     icon={Blocks} title="插件" description="管理任务插件、MCP 服务、Skill 和商城源。">
     <div className="pl-tabs" role="tablist" ref={buttons} aria-label="插件分类"
       data-indicator-ready={ink.ready ? 'true' : undefined}>

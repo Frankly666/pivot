@@ -1,5 +1,5 @@
 .mp-cover [data-kubai-icon] {
-  --kd-b: color-mix(in srgb, currentColor 44%, var(--p2-subtle));
+  --kd-b: color-mix(in srgb, var(--p2-ink) 40%, var(--p2-subtle));
 }
 
 @media (prefers-reduced-motion: reduce) {

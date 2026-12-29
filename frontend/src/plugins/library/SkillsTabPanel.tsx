@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { CapabilityView } from '../../contracts/capabilities'
 import { PageNotice } from '../shared/PluginPage'
 import { CapabilityControls, matches, useInstalled, type InstalledProps } from '../capabilities/InstalledCapabilities'
+import { MarketplaceCover } from '../capabilities/MarketplaceCover'
 import { MarketplaceDialog } from '../capabilities/MarketplaceModals'
 import { metadata, tiers } from '../capabilities/definitions'
 
@@ -29,13 +31,13 @@ export function SkillsTabPanel(props: InstalledProps) {
   const [editing, setEditing] = useState<CapabilityView>()
   const installed = [...state.entries.values()].filter(item => matches(item, query))
   const local = snapshot?.local_skills?.filter(item => matches(item, query)) ?? []
-  function actions({ slug, name, summary = '', origin }: { slug: string; name: string; summary?: string; origin: 'installed' | 'workspace' | 'user_home' }) {
-    return <>
-      {onOpenDailyConfig && <button type="button" className="p2p-btn" onClick={() =>
-        onOpenDailyConfig('请在当前对话中试用 Skill「' + slug + '」，先说明它需要哪些输入。')}>在对话中试用</button>}
-      {onPublish && <button type="button" className="p2p-btn"
-        onClick={() => onPublish({ kind: 'skill', slug, name, summary, origin })}>上架到商城</button>}
-    </>
+  function secondaryActions({ slug, name, summary = '', origin }: { slug: string; name: string; summary?: string; origin: 'installed' | 'workspace' | 'user_home' }) {
+    return onPublish ? <button type="button" className="mp-ghost-btn"
+      onClick={() => onPublish({ kind: 'skill', slug, name, summary, origin })}>上架到商城</button> : null
+  }
+  function primaryAction(slug: string) {
+    return onOpenDailyConfig ? <button type="button" className="p2p-btn p2p-btn--primary mp-cta" onClick={() =>
+      onOpenDailyConfig('请在当前对话中试用 Skill「' + slug + '」，先说明它需要哪些输入。')}>在对话中试用</button> : null
   }
   return <div className="mp-stack">
     {state.notice}
@@ -45,35 +47,51 @@ export function SkillsTabPanel(props: InstalledProps) {
         const { slug, name, summary, capability, access_tier } = entry
         const preview = capability?.content || snapshot?.items.find(item => item.kind === 'skill' && item.slug === slug
           && item.installed && item.sha256 && item.sha256 === (capability?.sha256 || item.installed_sha256))?.preview
-        return <article className="mp-card" key={slug} data-skill={slug}>
+        return <article className="mp-card" key={slug} data-skill={slug} data-kubai-trigger="">
+          <MarketplaceCover item={{ kind: 'skill', name, slug, category: capability?.category, badge: 'Skill' }} />
           <div className="mp-card__body">
-            <div className="mp-card__head"><strong>{name}</strong>{access_tier && <span className="mp-tag">{tiers[access_tier]}</span>}</div>
+            <div className="mp-card__head">
+              <strong className="mp-card__title">{name}</strong>
+              {access_tier && <span className="mp-tag">{tiers[access_tier]}</span>}
+            </div>
             {name !== slug && <code>{slug}</code>}
-            {summary && <p className="mp-card__desc">{summary}</p>}
-            <details><summary>预览 SKILL.md</summary>
+            {summary && <p className="mp-card__desc mp-card__desc--clamp">{summary}</p>}
+            <details className="mp-disclosure">
+              <summary><ChevronRight size={13} className="mp-disclosure__chev" aria-hidden /><span>预览 SKILL.md</span></summary>
               {preview ? <pre className="mp-code">{preview}</pre> : <p className="mp-card__desc">服务未返回正文。</p>}
             </details>
             <CapabilityControls entry={entry} busy={state.busy} write={state.write} />
           </div>
           <footer className="mp-card__foot">
-            {actions({ ...entry, origin: 'installed' })}
-            {capability && <button type="button" className="p2p-btn" disabled={state.busy}
-              onClick={() => { state.clearError(); setEditing(capability) }}>编辑</button>}
-            <button type="button" className="p2p-btn mp-danger-btn" disabled={state.busy}
-              onClick={() => void state.write(slug, { method: 'DELETE' })}>卸载</button>
+            <div className="mp-foot-links">
+              {secondaryActions({ ...entry, origin: 'installed' })}
+              {capability && <button type="button" className="mp-ghost-btn" disabled={state.busy}
+                onClick={() => { state.clearError(); setEditing(capability) }}>编辑</button>}
+              <button type="button" className="mp-ghost-btn mp-ghost-btn--danger" disabled={state.busy}
+                onClick={() => void state.write(slug, { method: 'DELETE' })}>卸载</button>
+            </div>
+            {primaryAction(slug)}
           </footer>
         </article>
       })}
-      {local.map(item => <article className="mp-card" key={item.source + '/' + item.slug} data-local-skill={item.slug}>
+      {local.map(item => <article className="mp-card" key={item.source + '/' + item.slug} data-local-skill={item.slug} data-kubai-trigger="">
+        <MarketplaceCover item={{ kind: 'skill', name: item.name, slug: item.slug, badge: item.source === 'workspace' ? '工作区' : '用户目录' }} />
         <div className="mp-card__body">
-          <div className="mp-card__head"><strong>{item.name}</strong>
+          <div className="mp-card__head">
+            <strong className="mp-card__title">{item.name}</strong>
             <span className="mp-tag">{item.source === 'workspace' ? '本机工作区' : '用户目录'}</span>
           </div>
-          <code>.agents/skills/{item.slug}/SKILL.md</code>
-          {item.summary && <p className="mp-card__desc">{item.summary}</p>}
-          <details><summary>预览 SKILL.md</summary><pre className="mp-code">{item.preview || '暂无预览'}</pre></details>
+          <div className="mp-card__sub"><code>.agents/skills/{item.slug}/SKILL.md</code></div>
+          {item.summary && <p className="mp-card__desc mp-card__desc--clamp">{item.summary}</p>}
+          <details className="mp-disclosure">
+            <summary><ChevronRight size={13} className="mp-disclosure__chev" aria-hidden /><span>预览 SKILL.md</span></summary>
+            <pre className="mp-code">{item.preview || '暂无预览'}</pre>
+          </details>
         </div>
-        {(onOpenDailyConfig || onPublish) && <footer className="mp-card__foot">{actions({ ...item, origin: item.source })}</footer>}
+        {(onOpenDailyConfig || onPublish) && <footer className="mp-card__foot">
+          <div className="mp-foot-links">{secondaryActions({ ...item, origin: item.source })}</div>
+          {primaryAction(item.slug)}
+        </footer>}
       </article>)}
     </div>}
     {editing && <SkillEditor item={editing} state={state} onClose={() => { setEditing(undefined); state.clearError() }} />}

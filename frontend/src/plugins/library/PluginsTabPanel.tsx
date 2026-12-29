@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { PluginCatalogDto } from '../../contracts/api'
 import { registeredCatalog } from '../../contracts/workflow'
 import { accessLabel } from '../../lib/labels'
 import type { KernelTransport } from '../../lib/transport'
 import { useCatalog } from '../capabilities/useCatalog'
+import { MarketplaceCover } from '../capabilities/MarketplaceCover'
 import type { InstalledProps } from '../capabilities/InstalledCapabilities'
 import { HostExtensionsPanel } from './HostExtensionsPanel'
 
@@ -84,14 +86,18 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
       {filtered.map(plugin => {
         const slug = plugin.slug || plugin.name
         const canRemove = removable(plugin, snapshot)
-        return <article className="mp-card" key={slug}>
+        return <article className="mp-card" key={slug} data-kubai-trigger="">
+          <MarketplaceCover item={{ kind: 'plugin', name: plugin.name, slug, badge: plugin.executor || '插件' }} />
           <div className="mp-card__body">
-            <div className="mp-card__head"><strong>{plugin.name}</strong><span className="mp-tag">{accessLabel(plugin.access) || '权限未声明'}</span></div>
+            <div className="mp-card__head">
+              <strong className="mp-card__title">{plugin.name}</strong>
+              <span className="mp-tag">{accessLabel(plugin.access) || '权限未声明'}</span>
+            </div>
             <div className="mp-card__sub">{[plugin.version, plugin.executor].filter(Boolean).join(' · ')}</div>
-            {plugin.summary && <p className="mp-card__desc">{plugin.summary}</p>}
-            <details ref={target === plugin.name ? requested : undefined} data-workflow={plugin.name}>
-              <summary>查看插件规格</summary>
-              <dl>
+            {plugin.summary && <p className="mp-card__desc mp-card__desc--clamp">{plugin.summary}</p>}
+            <details className="mp-disclosure" ref={target === plugin.name ? requested : undefined} data-workflow={plugin.name}>
+              <summary><ChevronRight size={13} className="mp-disclosure__chev" aria-hidden /><span>查看插件规格</span></summary>
+              <dl className="mp-spec-dl">
                 <dt>适用场景</dt><dd>{plugin.when_to_use || '未指定'}</dd>
                 <dt>节点要求</dt><dd>{plugin.requires.join('、') || '无额外要求'}</dd>
                 <dt>产物</dt><dd>{plugin.outputs.join('、') || '未声明'}</dd>
@@ -99,24 +105,26 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
               </dl>
             </details>
           </div>
-          {(onOpenDailyConfig || onPublish || canRemove) && <footer className="mp-card__foot"><div className="mp-actions">
-            {onOpenDailyConfig && <button type="button" className="p2p-btn p2p-btn--primary"
+          {(onOpenDailyConfig || onPublish || canRemove) && <footer className="mp-card__foot">
+            <div className="mp-foot-links">
+              {onPublish && <button type="button" className="mp-ghost-btn"
+                onClick={() => onPublish({ kind: 'plugin', slug, name: plugin.name, summary: plugin.summary, origin: 'installed' })}>上架到商城</button>}
+              {canRemove && <button type="button" className="mp-ghost-btn mp-ghost-btn--danger"
+                disabled={!!removing || catalog.pending || !!catalog.failure} onClick={() => void uninstall(slug)}>
+                {removing === slug ? '正在卸载…' : '卸载'}</button>}
+            </div>
+            {onOpenDailyConfig && <button type="button" className="p2p-btn p2p-btn--primary mp-cta"
               onClick={() => onOpenDailyConfig(`请使用任务插件 ${slug} 发起任务，先与我确认任务目标。`)}>用此插件发起任务</button>}
-            {onPublish && <button type="button" className="p2p-btn"
-              onClick={() => onPublish({ kind: 'plugin', slug, name: plugin.name, summary: plugin.summary, origin: 'installed' })}>上架到商城</button>}
-            {canRemove && <button type="button" className="p2p-btn mp-danger-btn"
-              disabled={!!removing || catalog.pending || !!catalog.failure} onClick={() => void uninstall(slug)}>
-              {removing === slug ? '正在卸载…' : '卸载'}</button>}
-          </div></footer>}
+          </footer>}
         </article>
       })}
     </div>}
-    <details className="mp-section-box" onToggle={event => setHostOpen(event.currentTarget.open)}>
-      <summary>微内核扩展</summary>
+    <details className="mp-section-box mp-disclosure-panel" onToggle={event => setHostOpen(event.currentTarget.open)}>
+      <summary><ChevronRight size={14} className="mp-disclosure__chev" aria-hidden /><span>微内核扩展</span></summary>
       {hostOpen && <HostExtensionsPanel api={api} />}
     </details>
-    <details className="mp-section-box" onToggle={event => setDraftsOpen(event.currentTarget.open)}>
-      <summary>已导入工作流草稿</summary>
+    <details className="mp-section-box mp-disclosure-panel" onToggle={event => setDraftsOpen(event.currentTarget.open)}>
+      <summary><ChevronRight size={14} className="mp-disclosure__chev" aria-hidden /><span>已导入工作流草稿</span></summary>
       {draftsOpen && drafts}
     </details>
   </div>

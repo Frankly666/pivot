@@ -18,14 +18,18 @@ export function MarketplaceCard({ item, categoryLabel, busy, onInspect, onInstal
   const label = item.installed ? (item.update_available ? (item.update_hold_reason ? '审核更新' : '更新') : '已安装')
     : item.review_required ? '审核并安装' : '安装'
   return <article className="mp-card" data-mp-card={item.id}>
+    <button type="button" className="mp-card__cover-btn" data-kubai-trigger="" aria-label={'查看 ' + item.name + ' 详情'} onClick={() => onInspect(item)}>
+      <MarketplaceCover item={item} />
+    </button>
     <div className="mp-card__body">
-      <button type="button" className="mp-card__cover-btn" data-kubai-trigger="" aria-label={'查看 ' + item.name + ' 详情'} onClick={() => onInspect(item)}>
-        <MarketplaceCover item={item} />
-        <strong>{item.name}</strong>
-        {item.verified && <BadgeCheck size={15} aria-label="已验证" />}
-      </button>
+      <div className="mp-card__head">
+        <span className="mp-card__title">
+          <strong>{item.name}</strong>
+          {item.verified && <BadgeCheck size={14} className="mp-verified" aria-label="已验证" />}
+        </span>
+      </div>
       <div className="mp-card__sub">{listingMeta(item)}</div>
-      {item.summary && <p className="mp-card__desc">{item.summary}</p>}
+      {item.summary && <p className="mp-card__desc mp-card__desc--clamp">{item.summary}</p>}
       <div className="mp-actions">
         <span className="mp-tag">{tiers[item.access_tier]}</span>
         {categoryLabel && <span className="mp-tag">{categoryLabel}</span>}
@@ -34,8 +38,8 @@ export function MarketplaceCard({ item, categoryLabel, busy, onInspect, onInstal
       </div>
     </div>
     <footer className="mp-card__foot">
-      <button type="button" className="p2p-btn" onClick={() => onInspect(item)}>查看详情</button>
-      <button type="button" className={item.installed && !item.update_available ? 'p2p-btn' : 'p2p-btn p2p-btn--primary'}
+      <button type="button" className="mp-ghost-btn" onClick={() => onInspect(item)}>查看详情</button>
+      <button type="button" className={item.installed && !item.update_available ? 'mp-ghost-btn' : 'p2p-btn p2p-btn--primary mp-cta'}
         disabled={busy} onClick={() => item.installed || item.review_required ? onInspect(item) : onInstall(item)}>{label}</button>
     </footer>
   </article>
