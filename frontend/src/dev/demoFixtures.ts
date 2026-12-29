@@ -110,6 +110,25 @@ export function installDemoFixtures(): void {
         emitSse('message', { session_id: 'user:primary', message: userMsg })
         emitSse('turn', { session_id: 'user:primary', channel: 'web', phase: 'start', turn_id: turnId })
       }, 30)
+      window.setTimeout(() => emitSse('turn_status', {
+        session_id: 'user:primary', turn_id: turnId, phase: 'thinking',
+        label: '正在分析目标与上下文…', thinking: '核对在线执行器、历史回合与任务状态…',
+      }), 90)
+      window.setTimeout(() => emitSse('turn_status', {
+        session_id: 'user:primary', turn_id: turnId, phase: 'tool_running',
+        label: '正在读取看板与任务状态…',
+        steps: [
+          { id: 's1', tool: 'lookup', kind: 'search', label: '读取在线 Agent 与路由策略', status: 'done', duration_ms: 140 },
+          { id: 's2', tool: 'lookup', kind: 'read', label: '核对 PIV-128 / PIV-130 任务状态', status: 'running' },
+        ],
+      }), 420)
+      window.setTimeout(() => emitSse('turn_status', {
+        session_id: 'user:primary', turn_id: turnId, phase: 'done', label: '已完成分析与任务核对…',
+        steps: [
+          { id: 's1', tool: 'lookup', kind: 'search', label: '读取在线 Agent 与路由策略', status: 'done', duration_ms: 140 },
+          { id: 's2', tool: 'lookup', kind: 'read', label: '核对 PIV-128 / PIV-130 任务状态', status: 'done', duration_ms: 540 },
+        ],
+      }), 960)
       const progId = pushProgressToast('Super Agent 正在分析指令…', 28)
       window.setTimeout(() => updateProgressToast(progId, { progress: 74 }), 420)
       window.setTimeout(() => {
@@ -124,7 +143,7 @@ export function installDemoFixtures(): void {
         emitSse('message', { session_id: 'user:primary', message: replyMsg })
         emitSse('turn', { session_id: 'user:primary', channel: 'web', phase: 'end', turn_id: turnId, status: 'done' })
         updateProgressToast(progId, { text: 'Super Agent 已回复', done: true })
-      }, 860)
+      }, 1200)
       return json({ accepted: true, turn_id: turnId, message: userMsg })
     }
     if (url.includes('/user/messages')) return json(messages)

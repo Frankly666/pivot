@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
 import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, Clock3, GitBranch, LoaderCircle, X } from 'lucide-react'
 import type { CardAction, CardActionRequest, GateDto, WorkItemDto, WorkerNodeDto } from '../../contracts/api'
 import { uid } from '../../lib/ids'
@@ -37,6 +37,13 @@ function relativeTime(value?: string | null): string {
 
 function textValue(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+function inlineCode(text: string): ReactNode[] {
+  return text.split(/(`[^`]+`)/g).filter(Boolean).map((part, index) => {
+    const code = part.length > 1 && part.startsWith('`') && part.endsWith('`')
+    return code ? <code key={`${part}-${index}`}>{part.slice(1, -1)}</code> : <span key={`${part}-${index}`}>{part}</span>
+  })
 }
 
 function agentLabel(task: WorkItemDto): string {
@@ -107,19 +114,17 @@ function DispatchTaskCard({ call, task, gates, onAction, onOpenTask }: {
         <span className="inline-dispatch-card__agent"><Bot size={12} aria-hidden />{agentLabel(task)}</span>
       </header>
       <p className="inline-dispatch-card__goal">{task.goal}</p>
-      {latest && <p className="inline-dispatch-card__progress">{latest}</p>}
-      <div className="inline-dispatch-card__meta">
+      {latest && <p className="inline-dispatch-card__progress">{inlineCode(latest)}</p>}
+      <div className="inline-dispatch-card__meta inline-dispatch-card__foot">
         <span className="inline-dispatch-card__agent" title={task.model_policy?.model || undefined}><GitBranch size={12} aria-hidden />{task.model_policy?.model || task.plugin}</span>
         <time>{relative}</time>
-      </div>
-      <div className="inline-dispatch-card__foot">
         <button type="button" className="inline-dispatch-card__detail" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}>
           <span>{detailLabel}</span><ChevronRight size={13} aria-hidden />
         </button>
       </div>
       {gate && (
         <div className="inline-dispatch-card__gate" data-gate-kind={gate.kind}>
-          <div className="inline-dispatch-card__gate-copy"><AlertCircle size={13} aria-hidden /><span>{gate.kind === 'approval' ? '待审批' : gate.kind === 'clarify' ? '待答复' : '待验收'} · {gateText(gate)}</span></div>
+          <div className="inline-dispatch-card__gate-copy"><AlertCircle size={13} aria-hidden /><span>{inlineCode(`${gate.kind === 'approval' ? '待审批' : gate.kind === 'clarify' ? '待答复' : '待验收'} · ${gateText(gate)}`)}</span></div>
           {gate.kind === 'approval' && onAction ? <div className="inline-dispatch-card__gate-actions">
             {gateActions(gate).map(action => <button key={action.id} type="button" disabled={busy} aria-busy={busy || undefined} data-tone={action.tone} onClick={() => void submit(action)}>{action.label}</button>)}
           </div> : <button type="button" className="inline-dispatch-card__answer" disabled={!onOpenTask} onClick={() => onOpenTask?.(task)}>前往答复</button>}

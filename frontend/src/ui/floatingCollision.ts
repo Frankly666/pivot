@@ -45,16 +45,26 @@ export interface FloatingPosition {
  * Order: Flip → Shift → Constrain + internal scroll.
  */
 export function computeFloatingPosition(opts: FloatingOptions): FloatingPosition {
-  const inset = opts.inset ?? 16
-  const gap = opts.gap ?? 8
+  const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback
+  const inset = finite(opts.inset ?? 16, 16)
+  const gap = finite(opts.gap ?? 8, 8)
   const preferred = opts.placement ?? 'bottom-start'
+  const viewportWidth = finite(opts.viewport.width, 0)
+  const viewportHeight = finite(opts.viewport.height, 0)
   const minLeft = inset
-  const maxRight = Math.max(inset, opts.viewport.width - inset)
-  const minTop = Math.max(inset, opts.topObstacle ?? 0)
-  const maxBottom = Math.min(opts.viewport.height - inset, opts.bottomObstacle ?? opts.viewport.height)
+  const maxRight = Math.max(inset, viewportWidth - inset)
+  const minTop = Math.max(inset, finite(opts.topObstacle ?? 0, 0))
+  const maxBottom = Math.min(viewportHeight - inset, finite(opts.bottomObstacle ?? viewportHeight, viewportHeight))
   const safeHeight = Math.max(80, maxBottom - minTop)
 
-  const { trigger, floating } = opts
+  const trigger = {
+    left: finite(opts.trigger.left, 0), top: finite(opts.trigger.top, 0),
+    right: finite(opts.trigger.right, 0), bottom: finite(opts.trigger.bottom, 0),
+  }
+  const floating = {
+    width: Math.max(0, finite(opts.floating.width, 0)),
+    height: Math.max(0, finite(opts.floating.height, 0)),
+  }
   let placement: FloatingPlacement = preferred
   let flipped = false
 

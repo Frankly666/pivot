@@ -73,7 +73,10 @@ export function ChatTurnNav({ turns, scrollRef, itemSelector, targetContainerRef
     const open = () => {
       const rect = target.getBoundingClientRect()
       const placed = computeFloatingPosition({ trigger: rect, floating: { width: 288, height: 176 }, viewport: { width: window.innerWidth, height: window.innerHeight }, placement: 'right-start', gap: 14, inset: 16 })
-      setHovered({ entry, left: placed.left, top: placed.top, trigger: target }); openTimer.current = null
+      setHovered({ entry,
+        left: Number.isFinite(placed.left) ? placed.left : 0,
+        top: Number.isFinite(placed.top) ? placed.top : 0,
+        trigger: target }); openTimer.current = null
     }
     if (immediate || hovered) open(); else openTimer.current = window.setTimeout(open, HOVER_DELAY_MS)
   }

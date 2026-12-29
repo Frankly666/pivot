@@ -21,7 +21,7 @@ const phases = {
   pending: ['待领取', 'plain'],
   retry: ['等待重试', 'plain'],
   claimed: ['已领取', 'plain'],
-  progress: ['已报进展', 'active'],
+  progress: ['执行中', 'active'],
   coordinating: ['等待协调', 'plain'],
   recorded: ['领取记录', 'plain'],
   stepDone: ['步骤已完成', 'plain'],
@@ -82,6 +82,12 @@ export function taskPresentation(item: WorkItemDto, {
     if (item.state === 'queued') return statusFact('queue')
     if (!job.worker_id || !job.job_id || job.completed_at != null) return statusFact('sync')
     return statusFact(hasProgress(job, events) ? 'progress' : 'claimed')
+  }
+  // The demo and newer kernel projections may expose an explicit running job
+  // state before a progress receipt arrives. The job state itself is the
+  // authoritative live execution fact, so keep the card visibly active.
+  if (job?.job_state === 'running' && job.worker_id && job.job_id && job.completed_at == null) {
+    return statusFact('progress')
   }
   if (item.blocker) return statusFact('blocked')
   if (item.phase === 'planning') return statusFact('planning')

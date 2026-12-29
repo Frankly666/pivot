@@ -10,7 +10,7 @@ import './taskGitEvidence.css'
 // Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff,
 // no inner file heading and matching chat tokens. No EditProvider or actions.
 // Only the sticky column, not the lines behind it, needs an opaque surface.
-const scrollGutterCSS = '[data-overflow=scroll] [data-gutter]{background-color:var(--surface,light-dark(#fff,#1b1b1d))}'
+const scrollGutterCSS = '[data-overflow=scroll] [data-gutter]{background-color:var(--p2-surface)}'
 const diffOptions = {
   ...NATIVE_CHAT_DIFF_RENDER_OPTIONS,
   diffStyle: 'unified', disableFileHeader: true, hunkSeparators: 'simple',

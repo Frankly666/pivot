@@ -12,7 +12,16 @@
   transform: translate3d(-50%, 0, 0);
   pointer-events: none;
 }
-@media (min-width: 768px) { body[data-global-stage-open] .craft-toasts { top: 66px; } }
+@media (min-width: 768px) {
+  body[data-global-stage-open] .craft-toasts {
+    top: 16px;
+    left: auto;
+    right: 20px;
+    transform: none;
+    align-items: flex-end;
+    max-width: min(320px, calc(100vw - 40px));
+  }
+}
 
 .craft-toast {
   pointer-events: auto;

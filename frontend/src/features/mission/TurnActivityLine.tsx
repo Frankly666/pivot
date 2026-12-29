@@ -40,12 +40,13 @@ export function TurnActivityLine({ status, fallbackStartedAt, disconnected = fal
   const running = detailSteps.filter(step => step.status === 'running')
   const thinking = status?.thinking?.trim() || ''
   const curveState: AgentCurveState = disconnected ? 'error' : !live ? 'done' : status?.phase === 'tool_running' ? 'working' : status?.phase === 'connecting' ? 'waiting' : 'thinking'
-  const label = disconnected ? '等待同步…' : live ? (running.length > 1 ? `正在并行执行 ${running.length} 项操作…` : (status?.label || fallbackLabel || '正在分析请求…')) : steps.length ? `已完成 ${steps.length} 步 · ${formatElapsed(elapsed)}（已完成 ${steps.length} 项操作）` : `路由思考 · ${formatElapsed(elapsed)}`
+  const label = disconnected ? '等待同步…' : live ? (running.length > 1 ? `正在并行执行 ${running.length} 项操作…` : (status?.label || fallbackLabel || '正在分析请求…')) : steps.length ? `已完成 ${steps.length} 步` : '路由思考'
+  const durLabel = elapsed >= 1 ? formatElapsed(elapsed) : (!live && status?.thinkingDurationMs ? formatMs(status.thinkingDurationMs) : '')
   const hasDetails = detailSteps.length > 0 || Boolean(thinking) || live
   return <div className="turn-activity" data-turn-activity-line="" data-phase={status?.phase ?? 'connecting'} data-open={open || undefined} data-live={live || undefined} role="status" aria-live="polite">
     <PhaseRail status={status} live={live} />
     {hasDetails ? <button type="button" className="turn-activity__head" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>
-      <AgentCurveLoader state={curveState} size={17} className="turn-activity__icon" /><span className="turn-activity__label" data-live={live && !disconnected ? '' : undefined}>{label}</span>{elapsed >= 1 && <span className="turn-activity__timer">{formatElapsed(elapsed)}</span>}<ChevronRight size={13} aria-hidden className="turn-activity__chevron" />
+      <AgentCurveLoader state={curveState} size={17} className="turn-activity__icon" /><span className="turn-activity__label" data-live={live && !disconnected ? '' : undefined}>{label}</span>{durLabel && <span className="turn-activity__timer">{durLabel}</span>}<ChevronRight size={13} aria-hidden className="turn-activity__chevron" />
     </button> : <div className="turn-activity__head is-static"><AgentCurveLoader state={curveState} size={17} className="turn-activity__icon" /><span className="turn-activity__label">{label}</span></div>}
     {hasDetails && open && <div id={panelId} className="turn-activity__body">
       {detailSteps.length > 0 && <ul className="turn-activity__steps" aria-label={live ? '实时执行步骤' : '执行时间轴'}>{detailSteps.map(step => <StepRow key={step.id} step={step} />)}</ul>}

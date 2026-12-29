@@ -35,7 +35,10 @@ export function OnlineAgentsPopover({ readyAgentCount, mainModel, workers = [], 
     const rect = trigger.getBoundingClientRect()
     const placed = computeFloatingPosition({ trigger: rect, floating: { width: 318, height: 270 },
       viewport: { width: window.innerWidth, height: window.innerHeight }, placement: 'bottom-end', gap: 8, inset: 16 })
-    setPosition({ left: placed.left, top: placed.top })
+    setPosition({
+      left: Number.isFinite(placed.left) ? placed.left : 0,
+      top: Number.isFinite(placed.top) ? placed.top : 0,
+    })
   }
   const close = (restoreFocus = false) => {
     setOpen(false)
