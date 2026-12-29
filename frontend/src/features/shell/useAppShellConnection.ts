@@ -10,9 +10,9 @@ import { syncExtensionStates } from '../../registry/extensions'
 const STREAM_LOST = '控制面连接已断开'
 const CONTROL_PLANE_DOWN = '控制面未连接'
 
-type RuntimeRail = { readonly handleRuntime: (payload: Record<string, unknown>) => void }
+type RuntimeHandler = (payload: Record<string, unknown>) => void
 
-export function useAppShellConnection({ transport, dailyRail }: { readonly transport: KernelTransport; readonly dailyRail: RuntimeRail }) {
+export function useAppShellConnection({ transport, onRuntime }: { readonly transport: KernelTransport; readonly onRuntime: RuntimeHandler }) {
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
   const workersRevision = useRef(0)
   const refreshWorkersRef = useRef<() => void>(() => {})
@@ -54,7 +54,7 @@ export function useAppShellConnection({ transport, dailyRail }: { readonly trans
         onGate: payload => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'gate', payload }) },
         onTurn: payload => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
         onRuntime: payload => {
-          dailyRail.handleRuntime(payload)
+          onRuntime(payload)
           if (payload.plugins_refresh === true) {
             const revision = ++pluginRevision
             void transport.registeredPlugins().then(plugins => { if (generation === connection.current && revision === pluginRevision) act({ type: 'plugins', plugins }) }).catch(() => {})
@@ -86,7 +86,7 @@ export function useAppShellConnection({ transport, dailyRail }: { readonly trans
       if (auth) return
       retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(retryAttemptRef.current++))
     }
-  }, [transport, clearRetry, dailyRail])
+  }, [transport, clearRetry, onRuntime])
 
   useEffect(() => {
     aliveRef.current = true

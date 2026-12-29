@@ -16,11 +16,11 @@
   body[data-global-stage-open] .craft-toasts {
     top: auto;
     bottom: 42px;
-    left: auto;
-    right: 20px;
+    left: 72px;
+    right: auto;
     transform: none;
-    align-items: flex-end;
-    max-width: min(320px, calc(100vw - 40px));
+    align-items: flex-start;
+    max-width: min(252px, calc(100vw - 96px));
   }
 }
 

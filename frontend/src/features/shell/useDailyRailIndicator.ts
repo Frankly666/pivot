@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export interface DailyRailIndicator {
   readonly running: boolean
@@ -72,5 +72,5 @@ export function useDailyRailIndicator(viewingDaily: boolean) {
       : prev)
   }, [])
 
-  return { indicator, handleRuntime, clearUnread }
+  return useMemo(() => ({ indicator, handleRuntime, clearUnread }), [indicator, handleRuntime, clearUnread])
 }

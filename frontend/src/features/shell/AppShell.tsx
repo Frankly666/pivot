@@ -48,7 +48,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
   const { state, act, connect, sessionRef, aliveRef, workersRevision, setWorkersUnavailable,
     setSettingsUnavailable, workersUnavailable, settingsUnavailable, theme, setThemeState } = useAppShellConnection({
-    transport, dailyRail,
+    transport, onRuntime: dailyRail.handleRuntime,
   })
   bindSharedTransport(transport)
   const setMainView = useCallback((next: MainView | ((prev: MainView) => MainView)) => {
