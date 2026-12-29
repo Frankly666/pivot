@@ -72,7 +72,7 @@ export function MarketplaceReviewDialog({
         <div className="mp-dialog__body">
           <p className="mp-dialog__summary">{item.summary}</p>
           <div className="mp-dialog__tags">
-            <span className="mp-tag">{item.kind === 'mcp' ? 'MCP 服务' : 'Skill 技能'}</span>
+            <span className="mp-tag">{item.kind === 'mcp' ? 'MCP 服务' : item.kind === 'plugin' ? '插件工作流' : 'Skill 技能'}</span>
             <span className="mp-tag">{TIER_LABEL[item.access_tier] ?? item.access_tier}</span>
             {item.permissions.map(perm => <span key={perm} className="mp-tag">{perm}</span>)}
           </div>
@@ -107,7 +107,7 @@ export function MarketplaceReviewDialog({
           )}
 
           <section className="mp-section-box">
-            <h3>{item.kind === 'skill' ? 'SKILL.md 定义预览' : 'MCP 配置定义预览'}</h3>
+            <h3>{item.kind === 'skill' ? 'SKILL.md 定义预览' : item.kind === 'plugin' ? 'plugin.yaml 工作流定义预览' : 'MCP 配置定义预览'}</h3>
             <pre className="mp-code">{item.preview}</pre>
           </section>
         </div>
@@ -115,12 +115,16 @@ export function MarketplaceReviewDialog({
         <footer className="mp-dialog__foot">
           {item.installed ? (
             <>
-              <button type="button" className="p2p-btn p2p-btn--ghost mp-danger-btn" disabled={busy} onClick={() => onUninstall(item)}>
-                卸载
-              </button>
-              <button type="button" className="p2p-btn" disabled={busy} onClick={() => onToggleEnabled(item)}>
-                {item.enabled ? '停用' : '启用'}
-              </button>
+              {!(item.kind === 'plugin' && item.builtin_plugin) && (
+                <button type="button" className="p2p-btn p2p-btn--ghost mp-danger-btn" disabled={busy} onClick={() => onUninstall(item)}>
+                  卸载
+                </button>
+              )}
+              {item.kind !== 'plugin' && (
+                <button type="button" className="p2p-btn" disabled={busy} onClick={() => onToggleEnabled(item)}>
+                  {item.enabled ? '停用' : '启用'}
+                </button>
+              )} {item.kind === 'plugin' && item.builtin_plugin && <span className="mp-dialog__meta">内置插件受保护</span>}
               {item.update_available && (
                 <button type="button" className="p2p-btn p2p-btn--primary" disabled={busy} onClick={() => onInstall(item)}>
                   {primaryLabel}

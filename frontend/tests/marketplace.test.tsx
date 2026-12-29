@@ -84,6 +84,40 @@ const baseSnapshot = (): MarketplaceSnapshot => ({
       update_available: false,
       update_hold_reason: null,
     },
+    {
+      id: 'pivot/pr-review-flow',
+      catalog_id: 'pivot-official',
+      catalog_name: 'Pivot 精选官方目录',
+      kind: 'plugin',
+      slug: 'pr-review-flow',
+      name: 'PR 评审工作流',
+      version: '1.0.0',
+      publisher: 'pivot-official',
+      verified: true,
+      category: 'coding',
+      featured: true,
+      summary: '收集变更、分级风险并整理可执行评审结论。',
+      access_tier: 'readonly',
+      permissions: ['只读'],
+      env_keys: [],
+      env_status: {},
+      source_url: 'https://github.com/pivot-official/marketplace',
+      cover_url: null,
+      install_count: null,
+      added_at: '2026-12-29T08:00:00Z',
+      sha256: 'c'.repeat(64),
+      preview: '{"apiVersion":"pivot.plugin/v1","name":"pr-review-flow"}',
+      executable: false,
+      review_required: true,
+      installed: false,
+      enabled: false,
+      auto_attach: false,
+      installed_version: null,
+      installed_sha256: null,
+      update_available: false,
+      update_hold_reason: null,
+      builtin_plugin: false,
+    },
   ],
 })
 
@@ -119,6 +153,10 @@ describe('SkillMcpMarketplace', () => {
         }
         return Response.json({ capability: { kind: target.kind, slug: target.slug, name: target.name, enabled: true }, item_id: target.id })
       }
+      if (url.includes('/user/marketplace/plugins/pr-review-flow') && method === 'DELETE') {
+        snap = { ...snap, installed_count: Math.max(0, snap.installed_count - 1), items: snap.items.map(i => i.slug === 'pr-review-flow' ? { ...i, installed: false, enabled: false } : i) }
+        return Response.json({ slug: 'pr-review-flow', deleted: true })
+      }
       if (url.includes('/user/marketplace/policy') && method === 'PUT') {
         policy = JSON.parse(String(init?.body)).update_policy
         snap = { ...snap, update_policy: policy }
@@ -146,6 +184,21 @@ describe('SkillMcpMarketplace', () => {
     const installBtn = skillCard.querySelectorAll('button').find(b => b.textContent === '安装')!
     await fire(installBtn, 'click')
     await waitFor(() => installedIds.includes('pivot/code-review-rigorous'), 'skill installed')
+
+    const pluginFilter = view.host.querySelectorAll('button').find(b => b.textContent === '插件')!
+    await fire(pluginFilter, 'click')
+    const pluginCard = view.host.querySelector('[data-mp-card="pivot/pr-review-flow"]')!
+    await fire(pluginCard.querySelector('.mp-card__cover-btn')!, 'click')
+    const pluginDialog = view.host.querySelector('[data-mp-review]')!
+    expect(pluginDialog.textContent).toContain('plugin.yaml 工作流定义预览')
+    expect(pluginDialog.textContent).toContain('pivot.plugin/v1')
+    await fire(pluginDialog.querySelectorAll('button').find(b => b.textContent === '审核并安装')!, 'click')
+    await waitFor(() => snap.items.find(i => i.slug === 'pr-review-flow')?.installed === true, 'plugin installed')
+    const installedPluginCard = view.host.querySelector('[data-mp-card="pivot/pr-review-flow"]')!
+    await fire(installedPluginCard.querySelectorAll('button').find(b => b.textContent === '已安装')!, 'click')
+    await fire(view.host.querySelector('[data-mp-review]')!.querySelectorAll('button').find(b => b.textContent === '卸载')!, 'click')
+    await waitFor(() => snap.items.find(i => i.slug === 'pr-review-flow')?.installed === false, 'plugin removed')
+    await fire(view.host.querySelector('[aria-label="类型筛选"]')!.querySelectorAll('button').find(b => b.textContent === '全部')!, 'click')
 
     // Review dialog for MCP with missing env var
     const mcpCard = view.host.querySelector('[data-mp-card="pivot/github-mcp"]')!

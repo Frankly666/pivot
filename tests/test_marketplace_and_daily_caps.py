@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import sys
 import time
 import uuid
 
@@ -15,6 +14,26 @@ from pivot_cloud.routes import browser_route, workbench_route
 from tests.test_walker_takeover import _settings
 
 API = "/api/v1/user"
+
+
+def test_marketplace_plugin_hot_install_safety_and_uninstall(database, tmp_path):
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    with TestClient(create_app(cfg)) as client:
+        snap = client.get(f"{API}/marketplace").json()
+        plugins = [item for item in snap["items"] if item["kind"] == "plugin"]
+        assert {item["slug"] for item in plugins} >= {"pr-review-flow", "incident-triage-flow", "release-notes-flow", "daily-brief-flow"}
+        target = next(item for item in plugins if item["slug"] == "pr-review-flow")
+        installed = client.post(f"{API}/marketplace/install", json={"item_id": target["id"]})
+        assert installed.status_code == 200, installed.text
+        assert client.app.state.plugins.get("pr-review-flow") is not None
+        definition = {"kind": "plugin", "slug": "unsafe-flow", "plugin_yaml": target["plugin_yaml"]}
+        assert client.post(f"{API}/marketplace/install", json={"definition": definition | {"files": {"run.py": "print(1)"}}}).status_code == 422
+        assert client.post(f"{API}/marketplace/install", json={"definition": definition | {"files": {"../escape.txt": "x"}}}).status_code == 422
+        removed = client.delete(f"{API}/marketplace/plugins/pr-review-flow")
+        assert removed.status_code == 200 and removed.json()["deleted"] is True
+        protected = client.delete(f"{API}/marketplace/plugins/research")
+        assert protected.status_code == 409
 
 
 def _wait_done(client, path, count=2):
@@ -126,6 +145,8 @@ def test_daily_codex_reads_skill_installs_capability_and_calls_stdio_mcp(databas
         ("read_skill", {"slug": "code-review-rigorous"}),
         ("search_marketplace", {"query": "github", "kind": "mcp"}),
         ("install_capability", {"marketplace_id": "pivot/weekly-report-craft"}),
+        ("search_marketplace", {"query": "PR", "kind": "plugin"}),
+        ("install_capability", {"marketplace_id": "pivot/pr-review-flow"}),
         ("mcp_tools", {"action": "call", "server": "mockmath", "tool_name": "echo_sum", "arguments": {"a": 19, "b": 23}}),
     ]
 
@@ -173,7 +194,8 @@ def test_daily_codex_reads_skill_installs_capability_and_calls_stdio_mcp(databas
         assert "深度代码评审规范" in joined
         assert "pivot/github-mcp" in joined
         assert "weekly-report-craft" in joined
+        assert "pr-review-flow" in joined
         assert "MCP_SUM=42" in joined
         assert any(c["slug"] == "weekly-report-craft" for c in client.get(f"{API}/capabilities").json())
         # Confirm update policy endpoint rejects nothing unexpectedly
-        assert json.loads(json.dumps(client.get(f"{API}/marketplace").json()["installed_count"])) == 3
+        assert json.loads(json.dumps(client.get(f"{API}/marketplace").json()["installed_count"])) == 4

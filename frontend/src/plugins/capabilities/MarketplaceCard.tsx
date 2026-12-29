@@ -42,6 +42,7 @@ export function MarketplaceCard({
         </div>
         <p className="mp-card__desc">{item.summary}</p>
         <div className="mp-card__tags">
+          {item.kind === 'plugin' && <span className="mp-tag">工作流插件</span>}
           {item.permissions.slice(0, 2).map(p => <span key={p} className="mp-tag">{p}</span>)}
           {missingEnv.length > 0 && <span className="mp-tag is-warn">需配 Token</span>}
           {item.update_hold_reason && <span className="mp-tag is-warn">升级待审</span>}

@@ -305,9 +305,29 @@ _RAW_ITEMS: tuple[dict[str, Any], ...] = (
 )
 
 
+def _plugin_item(slug: str, name: str, summary: str, when: str, category: str) -> dict[str, Any]:
+    manifest = {"apiVersion": "pivot.plugin/v1", "name": slug, "version": "1.0.0", "summary": summary,
+                "when_to_use": when, "inputs": {"goal": {"type": "string", "required": True}},
+                "outputs": ["report"], "requires": [], "access": "readonly",
+                "runner": {"executor": "claude-code", "model": "sonnet", "timeout_s": 900}, "skills": [],
+                "followups": [{"id": "refine", "label": "继续优化", "plugin": slug, "goal": "基于上一轮结果继续优化：{goal}", "on": ["done"]}]}
+    return {"id": f"pivot/{slug}", "kind": "plugin", "slug": slug, "name": name, "version": "1.0.0",
+            "publisher": "pivot-official", "verified": True, "category": category, "featured": True,
+            "summary": summary, "access_tier": "readonly", "permissions": ["只读"],
+            "source_url": "https://github.com/pivot-official/marketplace", "plugin_yaml": manifest}
+
+
+_PLUGIN_ITEMS: tuple[dict[str, Any], ...] = (
+    _plugin_item("pr-review-flow", "PR 评审工作流", "收集变更、分级风险并整理可执行评审结论。", "提交 PR 或合并前需要系统评审时使用。", "coding"),
+    _plugin_item("incident-triage-flow", "事故分诊工作流", "汇总告警、日志与影响面，生成分级处置清单。", "线上告警或故障需要快速分诊时使用。", "ops"),
+    _plugin_item("release-notes-flow", "发布说明工作流", "从提交与任务记录提炼准确、可读的发布说明。", "准备版本发布或变更公告时使用。", "office"),
+    _plugin_item("daily-brief-flow", "每日简报工作流", "汇总今日任务、风险与待办，形成简洁工作简报。", "开始工作或需要同步今日重点时使用。", "office"),
+)
+
+
 def _digest_item(item: dict[str, Any]) -> dict[str, Any]:
-    raw = str(item.get("content") or "") if item["kind"] == "skill" else repr(item.get("mcp") or {})
+    raw = str(item.get("content") or "") if item["kind"] == "skill" else repr(item.get("mcp") or item.get("plugin_yaml") or {})
     return {**item, "sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest()}
 
 
-BUILTIN_MARKETPLACE_ITEMS: tuple[dict[str, Any], ...] = tuple(_digest_item(item) for item in _RAW_ITEMS)
+BUILTIN_MARKETPLACE_ITEMS: tuple[dict[str, Any], ...] = tuple(_digest_item(item) for item in (*_RAW_ITEMS, *_PLUGIN_ITEMS))

@@ -1,6 +1,6 @@
-import type { CapabilityView, Kind, Tier } from './capabilities'
+import type { CapabilityView, Tier } from './capabilities'
 
-export type MarketplaceKind = Kind
+export type MarketplaceKind = 'skill' | 'mcp' | 'plugin'
 export type MarketplaceUpdatePolicy = 'auto' | 'manual'
 
 export interface MarketplaceCategory {
@@ -51,6 +51,7 @@ export interface MarketplaceItem {
   readonly installed_sha256: string | null
   readonly update_available: boolean
   readonly update_hold_reason: 'access' | 'repository' | null
+  readonly builtin_plugin?: boolean
 }
 
 export interface MarketplaceCustomInstalled {

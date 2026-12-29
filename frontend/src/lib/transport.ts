@@ -1037,6 +1037,10 @@ export class KernelTransport {
     return this.req<{ id: string; deleted: boolean }>(`/user/marketplace/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
   }
 
+  removeMarketplacePlugin(slug: string): Promise<{ slug: string; deleted: boolean }> {
+    return this.req<{ slug: string; deleted: boolean }>(`/user/marketplace/plugins/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  }
+
   setMarketplacePolicy(update_policy: MarketplaceUpdatePolicy): Promise<{ update_policy: MarketplaceUpdatePolicy }> {
     return this.req<{ update_policy: MarketplaceUpdatePolicy }>('/user/marketplace/policy', { method: 'PUT', body: JSON.stringify({ update_policy }) })
   }

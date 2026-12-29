@@ -10,7 +10,7 @@ import { MarketplaceReviewDialog, MarketplaceSourcesDialog, MarketplaceUrlInstal
 import './marketplace.css'
 
 type InstallFilter = 'all' | 'installed' | 'available'
-type KindFilter = 'all' | 'skill' | 'mcp'
+type KindFilter = 'all' | 'skill' | 'mcp' | 'plugin'
 
 export function SkillMcpMarketplace({
   api,
@@ -76,6 +76,7 @@ export function SkillMcpMarketplace({
   }
 
   const toggleEnabled = async (item: MarketplaceItem) => {
+    if (item.kind === 'plugin') return
     setBusy(true)
     try {
       await api.writeCapability(item.kind, item.slug, { method: 'PATCH', body: { enabled: !item.enabled } })
@@ -91,7 +92,8 @@ export function SkillMcpMarketplace({
   const uninstallItem = async (item: MarketplaceItem) => {
     setBusy(true)
     try {
-      await api.writeCapability(item.kind, item.slug, { method: 'DELETE' })
+      if (item.kind === 'plugin') await api.removeMarketplacePlugin(item.slug)
+      else await api.writeCapability(item.kind, item.slug, { method: 'DELETE' })
       pushStatusToast(`已卸载「${item.name}」`, 'neutral', 2400)
       setReviewItem(null)
       await load(false)
@@ -148,9 +150,9 @@ export function SkillMcpMarketplace({
     <div className="mp-root" data-marketplace="">
       <div className="mp-top">
         <div className="mp-top__title">
-          <strong>Skill & MCP 商城</strong>
+          <strong>能力与插件商城</strong>
           <span className="mp-top__pill">多源联邦目录</span>
-          <small>一次安装，对话与全部 Agent 立即共用</small>
+          <small>一次安装，对话、看板与全部 Agent 立即共用</small>
         </div>
         <div className="mp-top__actions">
           <div className="mp-add-wrap" ref={addRef}>
@@ -170,7 +172,7 @@ export function SkillMcpMarketplace({
                 {onOpenDailyConfig && (
                   <button type="button" role="menuitem" onClick={() => {
                     setAddMenuOpen(false)
-                    onOpenDailyConfig('帮我推荐并安装适合我当前工作区的 Skill 或 MCP，也可以直接帮我写一个新的 Skill。')
+                    onOpenDailyConfig('帮我推荐并安装适合我当前工作区的 Skill、MCP 或插件，也可以直接帮我写一个新的 Skill。')
                   }}>
                     <MessageSquare size={14} aria-hidden /><span>在对话中让 AI 生成并安装</span>
                   </button>
@@ -202,7 +204,7 @@ export function SkillMcpMarketplace({
           )}
         </label>
         <div className="mp-seg mp-seg--compact" role="group" aria-label="类型筛选">
-          {([['all', '全部'], ['skill', 'Skill'], ['mcp', 'MCP']] as const).map(([k, lbl]) => (
+          {([['all', '全部'], ['skill', 'Skill'], ['mcp', 'MCP'], ['plugin', '插件']] as const).map(([k, lbl]) => (
             <button key={k} type="button" className={kindFilter === k ? 'is-active' : undefined} onClick={() => setKindFilter(k)}>{lbl}</button>
           ))}
         </div>

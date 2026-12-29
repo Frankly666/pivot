@@ -11,10 +11,10 @@ from pivot_app.marketplace import (
     add_source,
     build_marketplace_snapshot,
     delete_source,
-    get_update_policy,
     install_marketplace_item,
     set_update_policy,
 )
+from pivot_app.marketplace_plugins import uninstall_marketplace_plugin
 from pivot_app.mcp_client import list_enabled_mcp_servers
 from pivot_ledger import LedgerError
 
@@ -82,6 +82,11 @@ def register_marketplace_routes(router: APIRouter, ledger: Any, plugins: Any, se
     def delete_marketplace_source(source_id: str) -> dict[str, Any]:
         _require_workbench(settings)
         return {"id": source_id, "deleted": delete_source(ledger, source_id)}
+
+    @router.delete("/marketplace/plugins/{slug}")
+    def delete_marketplace_plugin(slug: str) -> dict[str, Any]:
+        _require_workbench(settings)
+        return _call_ledger(uninstall_marketplace_plugin, ledger, plugins, settings, slug=slug, bus=bus)
 
     @router.put("/marketplace/policy")
     def put_marketplace_policy(req: MarketplacePolicyReq) -> dict[str, Any]:
