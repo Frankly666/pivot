@@ -64,7 +64,7 @@ def _probe_binary(executor_class: str, explicit_binary: str) -> str:
             kwargs["env"] = _isolated_env(explicit_binary)
         proc = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=5, check=False, **kwargs)
         if proc.returncode == 0:
-            return managed_version_for(executor_class, proc.stdout or "")
+            return managed_version_for(executor_class, f"{proc.stdout or ''}\n{proc.stderr or ''}")
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         return "unavailable"
     return "unavailable"

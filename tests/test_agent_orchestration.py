@@ -250,3 +250,13 @@ def test_find_cli_binary_and_daily_sanitized_path(tmp_path):
     assert "/srv/workspace/.local/bin" in parts
     assert "/opt/node-current/bin" in parts
 
+
+def test_probe_binary_reads_stderr_version_for_pi(tmp_path):
+    from pivot_worker.cli_adapters import _probe_binary
+
+    fake_pi = tmp_path / "pi"
+    fake_pi.write_text("#!/bin/sh\necho 0.73.1 >&2\n", encoding="utf-8")
+    fake_pi.chmod(0o755)
+    assert _probe_binary("pi", str(fake_pi)) == "0.73.1"
+
+

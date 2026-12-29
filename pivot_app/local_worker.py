@@ -228,7 +228,7 @@ class LocalWorkerSetup:
                 )
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
-            if probe.returncode or managed_version_for(cls, probe.stdout) == "unavailable":
+            if probe.returncode or managed_version_for(cls, f"{getattr(probe, 'stdout', '') or ''}\n{getattr(probe, 'stderr', '') or ''}") == "unavailable":
                 return self.result("failed", classes=requested, steps=steps, error="CLI_UNUSABLE")
         return None
     def _acquire_worker_lock(self, lock, config, existing, expected, ledger, model, requested, model_map, steps):
