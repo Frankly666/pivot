@@ -34,6 +34,7 @@ import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
 import { getConnectionLabel, getConnectionState, getShellViewMeta } from './shellModel'
 import { useDailyRailIndicator } from './useDailyRailIndicator'
+import { bindSharedTransport } from '../../entities/conversation/conversationTransport'
 
 import { useMobileViewport } from './useMobileViewport'
 import '../../styles/mobile-shell.css'
@@ -46,6 +47,7 @@ const ACTION_FAILED = '动作执行失败'
 export function AppShell({ transport: injectedTransport, initialGuideView }: { readonly initialGuideView?: 'board' | 'settings', readonly transport?: KernelTransport }) {
   useMobileViewport()
   const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
+  bindSharedTransport(transport)
   const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
   // Failed reads leave the last good data in the store for the rest of the UI.
   // The status bar must not present that cache as a fresh observation.
@@ -482,6 +484,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
        * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
       <ScheduleTasks value={scheduleTasks}>
         <MainSurface
+          transport={transport}
           mainView={mainView}
           onVerifyWorkbench={verifyWorkbench}
           view={state}

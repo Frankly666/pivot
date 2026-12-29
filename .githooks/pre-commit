@@ -38,3 +38,17 @@ if [ -n "$py_files" ]; then
     exit 1
   fi
 fi
+
+# 4. Run the shape ratchet whenever source-shape files are staged.
+shape_files=$(printf '%s\n' "$staged" | grep -E '\.(py|ts|tsx|css)$' || true)
+if [ -n "$shape_files" ]; then
+  shape_python=""
+  if [ -x ".venv/bin/python" ]; then
+    shape_python=".venv/bin/python"
+  elif [ -x "/Users/franklynxu/pivot/.venv/bin/python" ]; then
+    shape_python="/Users/franklynxu/pivot/.venv/bin/python"
+  fi
+  if [ -n "$shape_python" ]; then
+    "$shape_python" scripts/check_shape.py
+  fi
+fi

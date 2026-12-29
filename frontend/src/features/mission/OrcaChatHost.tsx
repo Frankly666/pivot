@@ -7,7 +7,6 @@ import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import type { PromptPreview } from './PromptBubble'
 import './OrcaMobile.css'
 import './OrcaInteraction.css'
-import { inChat, mergeChatMessages } from './chatLifecycle'
 import { workerOverride } from './workerModelPolicy'
 import { AgentAssignPicker } from './AgentAssignPicker'
 import { onlineReadyAgents } from '../shell/DesktopStatusBar'
@@ -26,7 +25,7 @@ import { findGateModel, GateDecisionOverlay } from './GateDecision'
 import { createAttempts, ResultAction } from './ResultAction'
 import { resultAction } from '../../registry/contributions'
 import type { ConsoleDispatch } from '../../registry/types'
-import type { CardActionRequest, MessageDto, MessageReceiptDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import type { CardActionRequest, MessageReceiptDto, MessageSubmissionDto, TaskDetailDto, WorkItemDto } from '../../contracts/api'
 import type { ConsoleState } from '../../lib/store'
 import type { KernelTransport } from '../../lib/transport'
 import type { WorkLookupActivityView } from '../../lib/turnLookupActivity'
@@ -43,6 +42,7 @@ import { workActivityFacts } from './workActivityFacts'
 import { orcaDispatchedTasks, orcaDispatchedTurnKeys } from './orcaChatAdapter'
 import { readSharedGlobalDraft, subscribeGlobalSeed, subscribeSharedGlobalDraft, takeGlobalSeed, writeSharedGlobalDraft } from './globalDispatch'
 import type { MachineOperationContext } from '../../contracts/machineOperations'
+import { useMissionConversation } from '../../entities/conversation/useMissionConversation'
 
 // Keep the transcript off the board's first paint, then resolve synchronously after idle preload (0ms blank slab).
 type OrcaChatViewComponent = typeof import('./OrcaChatTranscript').OrcaChatView
@@ -149,20 +149,9 @@ export function OrcaChatHost({
   const detail = loaded && sameRound(loaded.record.task) ? loaded.record : null
   const [detailError, setDetailError] = useState(false)
   const [retry, setRetry] = useState(0)
-  /** `GET /user/messages` reads the same `MessageDto` shape as the snapshot;
-   * its assistant `blocks[0].kind=reasoning` is the durable copy of a main-brain
-   * turn's real thinking (the `role=reasoning` SSE frame is the live copy). */
-  const [historyMessages, setHistoryMessages] = useState<readonly MessageDto[]>([])
-  const [cardWindow, setCardWindow] = useState<readonly MessageDto[]>([])
-  const cardRead = useRef(0)
-  const mergeHistory = useCallback((rows: readonly MessageDto[], scope?: string) => {
-    if (!scope) return setHistoryMessages(previous => mergeChatMessages(rows, previous))
-    cardRead.current++
-    // Retain the newer delivery status for overlapping IDs, never cache a previous card.
-    const scoped = rows.filter(m => m.session_id === state.sessionId && m.task_id === scope)
-    const ids = new Set(scoped.map(m => m.id))
-    setCardWindow(previous => mergeChatMessages(scoped, previous.filter(m => ids.has(m.id))))
-  }, [state.sessionId])
+  // `messages: dialogMessages` is the single transcript projection consumed by the host.
+  const conversation = useMissionConversation({ state, transport, taskId: selectedItem?.id, connected: state.connected })
+  const { mergeHistory, dialogMessages, active } = conversation
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -222,47 +211,6 @@ export function OrcaChatHost({
     return () => { active = false; controller.abort() }
   }, [transport, taskId, detailKey, retry, state.connected])
 
-  // Reconnect/re-snapshot can miss an SSE-only reasoning frame; the same
-  // assistant `reasoning` block is durable in `GET /user/messages`. Merge by id,
-  // never invent a message: no thinking means no new row.
-  useEffect(() => {
-    const controller = new AbortController()
-    let active = true
-    void transport.fetchMessages(controller.signal)
-      .then((messages) => { if (active) mergeHistory(messages) })
-      .catch(() => { /* the snapshot/SSE projection is authoritative */ })
-    return () => { active = false; controller.abort() }
-  }, [transport, state.connected, mergeHistory])
-  // Other conversations can evict every row of this card from the session snapshot.
-  useEffect(() => {
-    setCardWindow(previous => previous.some(m => m.task_id !== taskId || m.session_id !== state.sessionId) ? [] : previous)
-    if (!taskId || !state.connected) return
-    const controller = new AbortController()
-    // A slow opening read must not erase the outbox's newer result rows.
-    const openedAt = cardRead.current
-    void transport.fetchMessages(controller.signal, taskId).then(rows => {
-      if (!controller.signal.aborted && cardRead.current === openedAt) mergeHistory(rows, taskId)
-    }).catch(() => { /* Existing rows and live updates remain available. */ })
-    return () => controller.abort()
-  }, [transport, taskId, state.connected, state.sessionId, mergeHistory])
-  const { messages: live, activeTurnId, activeTurnStatus, lastTurnStatus } = state
-  // A history-only user row isn't in the SSE reducer. Preserve end events
-  // for that row as well, even after the next turn replaces lastTurnStatus.
-  useEffect(() => {
-    if (!lastTurnStatus) return
-    const settle = (rows: readonly MessageDto[]) => rows.map(row =>
-      row.role === 'user' && row.turn_id === lastTurnStatus.turnId
-        ? { ...row, status: lastTurnStatus.status } : row)
-    setHistoryMessages(settle)
-    setCardWindow(settle)
-  }, [lastTurnStatus])
-  const dialogMessages = useMemo(() => {
-    const selected = cardWindow.filter(m => m.task_id === taskId && m.session_id === state.sessionId)
-    return mergeChatMessages(live, [...historyMessages, ...selected], {
-      activeTurnId, activeTurnStatus, lastTurnStatus,
-    })
-  }, [live, historyMessages, cardWindow, taskId, state.sessionId, activeTurnId, activeTurnStatus, lastTurnStatus])
-  const active = dialogMessages.find(m => m.turn_id && m.status === 'processing' && inChat(m, taskId ?? null))
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages, activeTurnId: active?.turn_id ?? null }),
     [state, dialogMessages, active])
   const showGlobal = globalOpen && !selectedItem

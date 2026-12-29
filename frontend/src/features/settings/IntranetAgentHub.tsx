@@ -4,7 +4,9 @@ import type { ExecutorProfileDto, ExecutorProfileRequest, WorkerNodeDto } from '
 import type { AutoConfigureResultDto, OrchestrationRoutingDto } from '../../contracts/orchestration'
 import type { AgentProbe, DailyMode } from '../../contracts/daily'
 import { hasNativeMagpie } from '../../lib/cloud'
-import { KernelTransport, requestCloudSetup } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { requestCloudSetup } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import type { ScreenProps } from '../../registry/types'
 import { CraftSelect } from '../../ui/CraftSelect'
 import { readProbeFailure, readStatus, type CloudStatus } from './CloudSetup'
@@ -43,8 +45,7 @@ function onlineVersionMap(workers: readonly WorkerNodeDto[]): ReadonlyMap<string
 }
 
 export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMagpie, onOpenDailyConfig }: IntranetAgentHubProps) {
-  const fallback = useMemo(() => new KernelTransport(), [])
-  const transport = injected ?? fallback
+  const transport = useSharedTransport(injected)
   const [cloud, setCloud] = useState<CloudStatus>()
   const [candidate, setCandidate] = useState('')
   const [verifying, setVerifying] = useState(false)

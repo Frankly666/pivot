@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Bell, ChevronRight, Clock3, History, Loader2, Plus, RefreshCw, ScanEye, Search } from 'lucide-react'
 import type { ScheduleAction, SchedulePlan, ScheduleRun } from '../../contracts/schedules'
-import { KernelTransport, TransportError } from '../../lib/transport'
+import { TransportError } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import type { ScreenProps } from '../../registry/types'
 import { PageNotice, PluginPage, PluginState, StatusDot, type StatusTone } from '../../plugins/shared/PluginPage'
 import { actions, controls, requestId, ruleLabel, scheduleError, states, watches, when } from './schedule'
@@ -84,8 +86,8 @@ function rank(p: SchedulePlan) {
   return p.state === 'active' ? 1 : p.state === 'paused' ? 2 : 3
 }
 
-export default function Schedules({ view }: ScreenProps) {
-  const [api] = useState(() => new KernelTransport())
+export default function Schedules({ view, transport: injectedTransport }: ScreenProps) {
+  const api = useSharedTransport(injectedTransport)
   const [plans, setPlans] = useState<SchedulePlan[]>()
   const [loading, setLoading] = useState(false)
   const refreshSpin = useFullTurnSpin(loading, 640)

@@ -4,7 +4,8 @@ import type { MessageSubmissionDto, TaskPriority } from '../../contracts/api'
 import { privateCommand, reviewDraft } from '../../lib/capabilityDraft'
 import { createSubmission, sameSubmission } from '../../lib/submissions'
 import { PriorityPicker } from './PriorityPicker'
-import { KernelTransport } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 import { scheduleCommand } from '../schedules/scheduleText'
 import { skillCommand } from '../../plugins/capabilities/skillCommand'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
@@ -84,7 +85,7 @@ export const QuickDispatch = memo(function QuickDispatch({ compact = false, conn
       setError('')
       setNotice('')
       try {
-        const result = await reviewDraft(draft.trim(), new KernelTransport().capabilityDraft, message => window.confirm(message))
+        const result = await reviewDraft(draft.trim(), getSharedTransport().capabilityDraft, message => window.confirm(message))
         setNotice(result)
         if (!result.startsWith('已取消')) setDraft(latest => latest === draft ? '' : latest)
       } catch (cause) {
@@ -96,7 +97,7 @@ export const QuickDispatch = memo(function QuickDispatch({ compact = false, conn
       return
     }
     if (command !== null) {
-      openWorkshop({ steps: command, api: new KernelTransport() })
+      openWorkshop({ steps: command, api: getSharedTransport() })
       return
     }
     if (intent !== null) {

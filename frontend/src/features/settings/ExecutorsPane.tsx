@@ -5,12 +5,13 @@ import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
 import { WorkerGuide } from './WorkerGuide'
 import { reportsAdapter, workerSystem } from './workerReadiness'
-import { KernelTransport } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView } from '../mission/composerModels'
 import { AgentRow } from './AgentRow'
@@ -42,8 +43,7 @@ type NodeTone = 'online' | 'warn' | 'muted'
 function LocalExecutors({
   view: consoleView, dispatch, transport: injected, fullPage = false, onClose, mission,
 }: ExecutorsPaneProps) {
-  const fallback = useMemo(() => new KernelTransport(), [])
-  const transport = injected ?? fallback
+  const transport = useSharedTransport(injected)
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(false)
   const [profiles, setProfiles] = useState<ExecutorProfilesDto | null>(null)

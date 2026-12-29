@@ -377,7 +377,7 @@ describe('cloud Daily', () => {
     try {
       await flush()
       expect(thread).toMatch(/^[0-9a-f-]{36}$/)
-      expect(FakeEventSource.last?.url).toBe('/api/v1/user/daily/' + thread + '/stream')
+      expect(FakeEventSource.last?.url).toBe('/pivot2/api/v1/user/daily/' + thread + '/stream')
       const area = host.querySelector('[data-native-chat-composer-input]')!
       await type(area, '云端问题')
       const send = host.querySelector('[aria-label="发送"]')!
@@ -385,7 +385,7 @@ describe('cloud Daily', () => {
       await flush()
       expect(posts.filter(post => post.url.endsWith('/send'))).toHaveLength(1)
       const sent = posts.find(post => post.url.endsWith('/send'))!
-      expect(sent.url).toBe('/api/v1/user/cloud/daily/send')
+      expect(sent.url).toBe('/pivot2/api/v1/user/cloud/daily/send')
       expect(sent.init).toMatchObject({ method: 'POST', mode: 'same-origin', redirect: 'error' })
       expect(new Headers(sent.init.headers).get('X-Pivot-Intent')).toBe('cloud')
       expect(sent.body).toEqual({
@@ -398,7 +398,7 @@ describe('cloud Daily', () => {
       await fire(stop, 'click')
       await flush()
       const stopped = posts.find(post => post.url.endsWith('/stop'))!
-      expect(stopped.url).toBe('/api/v1/user/cloud/daily/stop')
+      expect(stopped.url).toBe('/pivot2/api/v1/user/cloud/daily/stop')
       expect(stopped.body).toEqual({ thread, turn_id: 'trn_1' })
       expect(new Headers(stopped.init.headers).get('X-Pivot-Intent')).toBe('cloud')
       expect(host.querySelector('[aria-label="停止当前回合"]')).toBeNull()

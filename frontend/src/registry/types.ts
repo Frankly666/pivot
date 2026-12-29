@@ -14,6 +14,7 @@ import type { ConsoleState } from '../lib/store'
 import type { ThemeMode } from '../lib/prefs'
 import type { WorkLookupActivityView } from '../lib/turnLookupActivity'
 import type { TurnStatusView } from '../lib/turnStatus'
+import type { KernelTransport } from '../lib/transport'
 
 export interface ConsoleDispatch {
   readonly runResultAction?: (parent: WorkItemDto, detail: TaskDetailDto, id: string, commandId: string) => Promise<WorkItemDto>
@@ -87,6 +88,7 @@ export interface ShellChrome {
 }
 
 export interface ScreenProps {
+  readonly transport?: KernelTransport
   readonly registeredDetail?: string
   readonly view: ConsoleState
   readonly dispatch: ConsoleDispatch

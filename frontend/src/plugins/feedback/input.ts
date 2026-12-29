@@ -1,7 +1,8 @@
 import { browserPreferences } from '../../lib/prefs'
-import { KernelTransport } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 
-export const api = new KernelTransport()
+export const api: KernelTransport = getSharedTransport()
 const deviceKey = 'pivot2.feedback.device'
 
 export function randomId() {

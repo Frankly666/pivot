@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { BookOpen, ChevronDown, ChevronRight, Library, Plus, Server, SquareTerminal, Trash2 } from 'lucide-react'
 import type { CapabilityDefinition, CapabilityView, CapabilityWrite, Kind } from '../../contracts/capabilities'
 import { isCloud, isIntranetHttp } from '../../lib/cloud'
-import { KernelTransport, type CloudCapability, type CloudCapabilities } from '../../lib/transport'
+import type { KernelTransport, CloudCapability, CloudCapabilities } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import type { ScreenProps } from '../../registry/types'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import { blank, metadata, tiers } from './definitions'
@@ -19,12 +20,12 @@ const sourceLabel = (source: string) => source === 'builtin' ? '内置' : source
   : source === 'user' ? '本机用户' : '来源未知'
 
 export default function Capabilities(props: Partial<ScreenProps>) {
-  return isCloud() ? <CloudCapabilitiesPage /> : <LocalCapabilities onOpenDailyConfig={props.mission?.onOpenDailyConfig} />
+  return isCloud() ? <CloudCapabilitiesPage transport={props.transport} /> : <LocalCapabilities transport={props.transport} onOpenDailyConfig={props.mission?.onOpenDailyConfig} />
 }
 
-function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?: (seed?: string) => void }) {
+function LocalCapabilities({ transport: injectedTransport, onOpenDailyConfig }: { readonly transport?: KernelTransport; readonly onOpenDailyConfig?: (seed?: string) => void }) {
   const [toolbox, openToolbox] = useState<'import' | 'library'>()
-  const [api] = useState(() => new KernelTransport())
+  const api = useSharedTransport(injectedTransport)
   const [library, setLibrary] = useState<CapabilityView[]>()
   const [catalog, setCatalog] = useState<CapabilityView[]>()
   const [error, setError] = useState('')
@@ -190,8 +191,8 @@ function LocalCapabilities({ onOpenDailyConfig }: { readonly onOpenDailyConfig?:
 
 type CloudTab = 'catalog' | 'drafts' | 'workspace'
 
-function CloudCapabilitiesPage() {
-  const [api] = useState(() => new KernelTransport())
+function CloudCapabilitiesPage({ transport: injectedTransport }: { readonly transport?: KernelTransport }) {
+  const api = useSharedTransport(injectedTransport)
   const [snapshot, setSnapshot] = useState<CloudCapabilities>()
   const [tab, setTab] = useState<CloudTab>('workspace')
   const [toolbox, openToolbox] = useState<'import' | 'library'>()

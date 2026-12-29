@@ -4,6 +4,7 @@ import { createSubmission } from '../../lib/submissions'
 import type { KernelTransport } from '../../lib/transport'
 import { inChat, unsettled } from './chatLifecycle'
 import { PromptBubble, type PromptPreview } from './PromptBubble'
+import { createSerialScopeQueue, useBackoffReconcile } from '../../entities/conversation/conversationQueue'
 
 interface Entry {
   request: MessageSubmissionDto
@@ -22,7 +23,7 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
   connected: boolean, scope: string | null) {
   const [entries, update] = useState<Entry[]>([])
   const [choice, choose] = useState<{ value?: TaskPriority; owner?: string }>({})
-  const tails = useRef(new Map<string, Promise<void>>())
+  const serialQueue = useRef(createSerialScopeQueue())
   const pending = useRef(new Set<string>())
   const acknowledged = useMemo(() => new Set(messages.filter(m => m.role === 'user').map(m => m.client_message_id)), [messages])
   const outstanding = entries.filter(e => !acknowledged.has(e.request.client_message_id))
@@ -44,26 +45,18 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
   const processing = messages.some(m => inChat(m, scope) && unsettled(m.status))
   const needsCard = !!scope && (processing || outstanding.some(e => e.receipt && e.request.task_ref === scope))
   const needsSession = (!scope && processing) || outstanding.some(e => e.receipt && (!scope || e.request.task_ref !== scope))
-  useEffect(() => {
-    if (!connected || (!needsCard && !needsSession)) return
-    const controller = new AbortController()
-    let delay = 500
-    let timer = window.setTimeout(refresh, delay)
+  useBackoffReconcile(connected && (needsCard || needsSession), async signal => {
     async function read(taskId?: string) {
       try {
-        const rows = await transport.fetchMessages(controller.signal, taskId)
-        if (!controller.signal.aborted) mergeHistory(rows, taskId)
+        const rows = await transport.fetchMessages(signal, taskId)
+        if (!signal.aborted) mergeHistory(rows, taskId)
       } catch { /* A later snapshot may still reconcile this receipt. */ }
     }
-    async function refresh() {
-      if (needsCard && scope) await read(scope)
-      if (needsSession && !controller.signal.aborted) await read()
-      if (!controller.signal.aborted) timer = window.setTimeout(refresh, delay = Math.min(30000, delay * 2))
-    }
-    return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [needsCard, needsSession, connected, scope, transport, mergeHistory])
+    if (needsCard && scope) await read(scope)
+    if (needsSession && !signal.aborted) await read()
+  }, 500, 30000, JSON.stringify([needsCard, needsSession, scope]))
 
-  function queue(request: MessageSubmissionDto, preview?: PromptPreview) {
+  function enqueue(request: MessageSubmissionDto, preview?: PromptPreview) {
     const id = request.client_message_id
     if (!connected || pending.current.has(id) || acknowledged.has(id)) return
     pending.current.add(id)
@@ -74,13 +67,12 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
     function patch(result: Partial<Entry>) {
       update(list => list.map(e => e.request === request ? { ...e, ...result } : e))
     }
-    const current = (tails.current.get(key) ?? Promise.resolve()).then(async () => {
+    const current = serialQueue.current.enqueue(key, async () => {
       try { patch({ receipt: await send(request) }) }
       catch (err) { patch({ error: (err instanceof Error && err.message) || '发送失败' }) }
       finally { pending.current.delete(id) }
-    })
-    tails.current.set(key, current)
-    void current.finally(() => { if (tails.current.get(key) === current) tails.current.delete(key) })
+    }, id)
+    void current.catch(() => undefined)
   }
   return {
     entries,
@@ -97,7 +89,7 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
       const submission = createSubmission(text, task, handles, todo ? todo.priority : choice.value)
       const request = !task && todo ? { ...submission, client_message_id: todo.prepare() } : submission
       if (!todo && request.priority !== undefined) choose({ value: request.priority, owner: request.client_message_id })
-      queue({
+      enqueue({
         ...request,
         ...(!task && model !== undefined ? { worker_model: model } : {}),
         ...(!task && executor ? { worker_executor: executor } : {}),
@@ -110,7 +102,7 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
             <small role="status">{!preview?.titles.length && request.attachments.length > 0 && `${request.attachments.length} 个附件 · `}
               {request.priority !== undefined && `P${request.priority} · `}
               {error || (receipt ? labels[receipt.status] ?? '已接收，等待同步' : '发送中')}
-              {error && <><button type="button" disabled={!connected} onClick={() => queue(request)}>重试</button>
+                {error && <><button type="button" disabled={!connected} onClick={() => enqueue(request)}>重试</button>
                 <button type="button" onClick={() => update(list => list.filter(e => e.request !== request))}>移除</button></>}
             </small>
           </PromptBubble>

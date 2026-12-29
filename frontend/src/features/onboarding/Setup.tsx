@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Download, ExternalLink, RefreshCw, Server, AudioLines, WifiOff } from 'lucide-react'
 import { hasNativeMagpie } from '../../lib/cloud'
-import { CLOUD_SETUP_BASE, KernelTransport, requestCloudSetup } from '../../lib/transport'
+import { CLOUD_SETUP_BASE, requestCloudSetup } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 import { directoryLabel, parseExecutorStatus, readExecutorStatus, readProbeFailure, readStatus } from '../settings/CloudSetup'
 import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES } from '../settings/executorCatalog'
@@ -20,7 +21,7 @@ async function cloud<T>(path: Parameters<typeof requestCloudSetup>[0], data?: ob
 }
 
 export async function inspect(refresh = false) {
-  if (refresh) await new KernelTransport().fetchSettings(true)
+  if (refresh) await getSharedTransport().fetchSettings(true)
   const [model, raw, setup] = await Promise.all([readStatus(), readExecutorStatus(),
     cloud<{ port: number, ready: boolean, existing: boolean, example: string }>('setup')])
   const nodes = parseExecutorStatus(raw)

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserPreferences } from '../lib/prefs'
-import { KernelTransport, TransportError, type NavigationOrder } from '../lib/transport'
+import { TransportError, type NavigationOrder } from '../lib/transport'
+import { getSharedTransport } from '../entities/conversation/conversationTransport'
 
-const api = new KernelTransport()
+const api = getSharedTransport()
 const LOCAL_KEY = 'pivot2.navigation.v1'
 export const PHONE_SLOTS = 2
 export const DESKTOP_SLOTS = 4

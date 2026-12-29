@@ -5,12 +5,12 @@ import { Check, Send, FileText, RefreshCw, X } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import { browserPreferences } from '../../lib/prefs'
 import { requestUuid } from '../../lib/ids'
-import { KernelTransport } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { Frame } from './Frame'
 import { compatible, inspect } from './Setup'
 
-const transport = new KernelTransport()
+const transport = getSharedTransport()
 const labels = { queued: '等待执行机领取', working: 'Agent 正在核对清单', waiting: '需要处理', done: '已完成', failed: '本次执行失败', cancelled: '已取消' }
 
 export function FirstTask({ example, workspace, pause, go, finish }: {

@@ -7,8 +7,8 @@ import { Inbox, LoaderCircle, Plus, RefreshCw, WifiOff, X } from 'lucide-react'
 import { LayoutGroup } from 'motion/react'
 import type { CardAction, CardActionRequest, MessageSubmissionDto, WorkItemDto } from '../../contracts/api'
 import { tabState } from '../../lib/prefs'
-import { KernelTransport } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { MissionBoardColumn } from './MissionBoardColumn'
 import { SearchCommand } from '../search/SearchCommand'
 import { findGateModel, GateDecisionDialog } from './GateDecision'
@@ -71,10 +71,10 @@ function isBlankBoardClick(target: HTMLElement, container: HTMLElement): boolean
 
 export { dropIndexAt, orderColumns } from './useBoardColumns'
 
-export default function MissionControlStage({ view, dispatch, runCardAction, mission, shellChrome }: ScreenProps) {
+export default function MissionControlStage({ view, dispatch, runCardAction, mission, shellChrome, transport: injectedTransport }: ScreenProps) {
   const desktop = useSyncExternalStore(subscribeDesktop, () => !!desktopBoard?.matches, () => false)
   const sidebarVisible = useSyncExternalStore(subscribeWorkPanel, () => compactWorkPanel?.matches === false, () => false)
-  const transport = useMemo(() => new KernelTransport(), [])
+  const transport = useSharedTransport(injectedTransport)
   const panel = useMobilePanel()
   useBodyFlag('mobilePanelOpen', panel.open)
   const [selectedId, setSelectedId] = useState<string | null>(null)

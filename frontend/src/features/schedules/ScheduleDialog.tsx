@@ -2,7 +2,8 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type F
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ArrowRight, Check, Clock3, Loader2, X } from 'lucide-react'
 import type { ScheduleDraft, SchedulePlan } from '../../contracts/schedules'
-import { KernelTransport, TransportError } from '../../lib/transport'
+import { TransportError } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
 import { CraftSelect } from '../../ui/CraftSelect'
 import { isPlainEnterSubmit } from '../mission/keyboardIntent'
@@ -33,7 +34,7 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
   useBodyFlag('modalOpen', true)
   const items = useContext(ScheduleTasks)
   const repos = [...new Set(items.flatMap(i => i.repo ? [i.repo] : []))].sort()
-  const [api] = useState(() => new KernelTransport())
+  const api = useSharedTransport()
   const [form, update] = useState(() => seed ? seedEditor(seed) : editor(plan?.draft))
   const [review, setReview] = useState<Stage>()
   const [saved, setSaved] = useState<SchedulePlan>()

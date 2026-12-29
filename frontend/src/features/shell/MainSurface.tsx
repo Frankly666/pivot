@@ -13,13 +13,15 @@ import { getConnectionState, getShellViewMeta } from './shellModel'
 import { LazySurface } from '../../ui/LazySurface'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import { TransportError } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
 
 /** Main content area: board (default) / settings page / SA-46 in-shell worker page /
  * User 20:18 Magpie native page (the whole area right of the rail becomes the official iframe). */
 import { useViews } from '../../registry/plugins'
 export type MainView = 'daily' | 'board' | 'settings' | 'worker' | 'magpie' | `screen:${string}`
 
-interface MainSurfaceProps {
+export interface MainSurfaceProps {
+  readonly transport?: KernelTransport
   readonly mainView: MainView
   /** User 20:18 · official Magpie embed from `GET /api/v1/user/workbench` (same
    * verification the WorkbenchModal iframe uses), owned by AppShell's transport. */
@@ -42,7 +44,7 @@ interface MainSurfaceProps {
 }
 
 export default function MainSurface({
-  mainView, onVerifyWorkbench, view, dispatch, theme, screen: ScreenComponent,
+  mainView, onVerifyWorkbench, view, dispatch, theme, screen: ScreenComponent, transport,
   settingsPane, onSettingsPaneChange, onClose,
   openWorkbench, onOpenMagpie, runCardAction, mission, shellChrome, statusBar,
 }: MainSurfaceProps) {
@@ -92,7 +94,7 @@ export default function MainSurface({
           <div className="sa41-card__page">
             <LazySurface label={viewMeta.label}>
               <Suspense fallback={<SurfacePlaceholder variant="board" label="页面加载中…" />}>
-                {ScreenComponent && <ScreenComponent view={view} dispatch={dispatch} theme={theme}
+                {ScreenComponent && <ScreenComponent view={view} dispatch={dispatch} theme={theme} transport={transport}
                   openWorkbench={openWorkbench} runCardAction={runCardAction} mission={mission} shellChrome={shellChrome} />}
               </Suspense>
             </LazySurface>
@@ -102,12 +104,12 @@ export default function MainSurface({
       <Suspense fallback={<SurfacePlaceholder variant={mainView === 'settings' ? 'settings' : mainView === 'daily' ? 'chat' : 'list'} label={`正在打开${viewMeta.label}…`} />}>
         {Workspace && <main className="sa41-card" data-card-surface="inset" aria-label={workspace?.title}>
           <LazySurface label={workspace?.title ?? '页面'}>
-            <Workspace view={view} dispatch={dispatch} theme={theme} registeredDetail={mission.registeredDetail} />
+            <Workspace view={view} dispatch={dispatch} theme={theme} transport={transport} registeredDetail={mission.registeredDetail} />
           </LazySurface>
         </main>}
         {mainView === 'daily' && Daily && <main className="sa41-card" data-card-surface="full" aria-label={viewMeta.label}>
           <LazySurface label="对话">
-            <Daily view={view} dispatch={dispatch} theme={theme} mission={mission} />
+            <Daily view={view} dispatch={dispatch} theme={theme} transport={transport} mission={mission} />
           </LazySurface>
         </main>}
         {mainView === 'settings' && (

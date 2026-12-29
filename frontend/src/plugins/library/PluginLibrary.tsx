@@ -5,7 +5,8 @@ import { researchShortcut } from '../../registry/contributions'
 import type { PluginCatalogDto } from '../../contracts/api'
 import { importedWorkflow, registeredCatalog, type ImportedWorkflow } from '../../contracts/workflow'
 import { isRestrictedCloud } from '../../lib/cloud'
-import { KernelTransport } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { PageNotice, PluginPage, PluginState, StatusDot } from '../shared/PluginPage'
 import Capabilities from '../capabilities/Capabilities'
 import { SkillMcpMarketplace } from '../capabilities/SkillMcpMarketplace'
@@ -192,8 +193,8 @@ function Catalog({ api, privateList, importing, closeImport, snapshot, registere
   </>
 }
 
-export default function PluginLibrary({ view, registeredDetail, mission }: ScreenProps) {
-  const [api] = useState(() => new KernelTransport())
+export default function PluginLibrary({ view, registeredDetail, mission, transport: injectedTransport }: ScreenProps) {
+  const api = useSharedTransport(injectedTransport)
   const [tab, setTab] = useState<Tab>(() => isRestrictedCloud() ? 'registered' : 'marketplace')
   const [importing, setImporting] = useState(false)
   const id = useId()
