@@ -59,7 +59,7 @@ describe('本任务的工具请求，不冒充写入结果', () => {
     expect(fileRecords([read, marker])).toHaveLength(1)
     expect(brief([read, marker])).not.toContain('watchdog:scope')
     expect(brief([withCounts])).toContain('检测到执行范围偏移')
-    expect(brief([withCounts])).not.toContain('<code><bdi>watchdog:scope</bdi></code>')
+    expect(brief([withCounts])).not.toContain('watchdog:scope')
     expect(flow([marker])).toContain('检测到执行范围偏移')
     const chatHtml = render(<OrcaMessageRow message={{ id: marker.id, role: 'assistant', text: marker.summary,
       timestamp: Date.parse(at), turnId: 'turn', tools: [], event: marker }} />)

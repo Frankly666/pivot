@@ -14,7 +14,8 @@
 }
 @media (min-width: 768px) {
   body[data-global-stage-open] .craft-toasts {
-    top: 16px;
+    top: auto;
+    bottom: 42px;
     left: auto;
     right: 20px;
     transform: none;

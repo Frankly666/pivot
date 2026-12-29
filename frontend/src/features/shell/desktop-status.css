@@ -178,12 +178,13 @@ button.desktop-status__item:enabled:active {
 .desktop-status__model .desktop-status__label {
   color: var(--p2-muted);
 }
-.desktop-status__model bdi {
+.desktop-status__model [dir='auto'] {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--p2-ink);
   font-weight: 520;
   letter-spacing: -0.01em;
+  unicode-bidi: isolate;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -36,6 +36,28 @@ export function installDemoFixtures(): void {
   let msgSeq = 10
   let sseCursor = 100
   const activeStreams = new Set<DemoEventSource>()
+  const timers = new Set<number>()
+  const schedule = (callback: () => void, delay: number, bucket?: Set<number>) => {
+    const timer = window.setTimeout(() => {
+      timers.delete(timer)
+      bucket?.delete(timer)
+      callback()
+    }, delay)
+    timers.add(timer)
+    bucket?.add(timer)
+    return timer
+  }
+  const clearBucket = (bucket: Set<number>) => {
+    bucket.forEach(timer => {
+      window.clearTimeout(timer)
+      timers.delete(timer)
+    })
+    bucket.clear()
+  }
+  const clearTimers = () => {
+    timers.forEach(timer => window.clearTimeout(timer))
+    timers.clear()
+  }
 
   class DemoEventSource extends EventTarget {
     url: string
@@ -44,18 +66,22 @@ export function installDemoFixtures(): void {
     onopen: ((ev: Event) => void) | null = null
     onmessage: ((ev: MessageEvent) => void) | null = null
     onerror: ((ev: Event) => void) | null = null
+    private openTimer: number
     constructor(url: string | URL) {
       super()
       this.url = String(url)
       activeStreams.add(this)
-      window.setTimeout(() => {
+      this.openTimer = schedule(() => {
         this.onopen?.(new Event('open'))
         this.dispatchEvent(new Event('open'))
       }, 25)
     }
     close() {
       this.readyState = 2
+      window.clearTimeout(this.openTimer)
+      timers.delete(this.openTimer)
       activeStreams.delete(this)
+      if (activeStreams.size === 0) clearTimers()
     }
   }
 
@@ -100,38 +126,40 @@ export function installDemoFixtures(): void {
       })
     }
     if (url.includes('/user/messages') && method === 'POST') {
+      const postTimers = new Set<number>()
+      init?.signal?.addEventListener('abort', () => clearBucket(postTimers), { once: true })
       const body = init?.body ? JSON.parse(String(init.body)) as { text?: string; client_message_id?: string } : {}
       const text = body.text?.trim() || '新消息'
       const turnId = `turn-${++msgSeq}`
       const userMsg = { id: `msg-${++msgSeq}`, session_id: 'user:primary', channel: 'web', client_message_id: body.client_message_id || `cm-${msgSeq}`, role: 'user', text, blocks: [], status: 'processing', turn_id: turnId, created_at: nowIso() }
       messages.push(userMsg)
       // Emit live SSE user message + active turn so 3x3 breathing dot-matrix indicator appears immediately
-      window.setTimeout(() => {
+      schedule(() => {
         emitSse('message', { session_id: 'user:primary', message: userMsg })
         emitSse('turn', { session_id: 'user:primary', channel: 'web', phase: 'start', turn_id: turnId })
-      }, 30)
-      window.setTimeout(() => emitSse('turn_status', {
+      }, 30, postTimers)
+      schedule(() => emitSse('turn_status', {
         session_id: 'user:primary', turn_id: turnId, phase: 'thinking',
         label: '正在分析目标与上下文…', thinking: '核对在线执行器、历史回合与任务状态…',
-      }), 90)
-      window.setTimeout(() => emitSse('turn_status', {
+      }), 90, postTimers)
+      schedule(() => emitSse('turn_status', {
         session_id: 'user:primary', turn_id: turnId, phase: 'tool_running',
         label: '正在读取看板与任务状态…',
         steps: [
           { id: 's1', tool: 'lookup', kind: 'search', label: '读取在线 Agent 与路由策略', status: 'done', duration_ms: 140 },
           { id: 's2', tool: 'lookup', kind: 'read', label: '核对 PIV-128 / PIV-130 任务状态', status: 'running' },
         ],
-      }), 420)
-      window.setTimeout(() => emitSse('turn_status', {
+      }), 420, postTimers)
+      schedule(() => emitSse('turn_status', {
         session_id: 'user:primary', turn_id: turnId, phase: 'done', label: '已完成分析与任务核对…',
         steps: [
           { id: 's1', tool: 'lookup', kind: 'search', label: '读取在线 Agent 与路由策略', status: 'done', duration_ms: 140 },
           { id: 's2', tool: 'lookup', kind: 'read', label: '核对 PIV-128 / PIV-130 任务状态', status: 'done', duration_ms: 540 },
         ],
-      }), 960)
+      }), 960, postTimers)
       const progId = pushProgressToast('Super Agent 正在分析指令…', 28)
-      window.setTimeout(() => updateProgressToast(progId, { progress: 74 }), 420)
-      window.setTimeout(() => {
+      schedule(() => updateProgressToast(progId, { progress: 74 }), 420, postTimers)
+      schedule(() => {
         const replyMsg = {
           id: `msg-${++msgSeq}`, session_id: 'user:primary', channel: 'web', client_message_id: `cm-${msgSeq}`, role: 'assistant',
           text: `已收到指令「${text}」并完成全链路闭环：\n\n1. 已在底栏胶囊原点触发 **冷银光学折射冲击波**，卡片同步完成径向推开与边线扫光；\n2. 居中舞台按 \`cubic-bezier(.32, .72, 0, 1)\` 实心同轴生长，零白板空帧。`,
@@ -143,7 +171,7 @@ export function installDemoFixtures(): void {
         emitSse('message', { session_id: 'user:primary', message: replyMsg })
         emitSse('turn', { session_id: 'user:primary', channel: 'web', phase: 'end', turn_id: turnId, status: 'done' })
         updateProgressToast(progId, { text: 'Super Agent 已回复', done: true })
-      }, 1200)
+      }, 1200, postTimers)
       return json({ accepted: true, turn_id: turnId, message: userMsg })
     }
     if (url.includes('/user/messages')) return json(messages)
@@ -222,9 +250,9 @@ export function installDemoFixtures(): void {
   }
 
   // Trigger Episode 016 Notification Stack sample cleanly below topbar (auto-clears on mobile after 3.2s)
-  window.setTimeout(() => {
+  schedule(() => {
     pushCraftNotification('演示模式已就绪', '点底栏 ∞ 触发冲击波、点卡片看连续展开、点归档看材质微块消散。', 'ok')
-    window.setTimeout(() => {
+    schedule(() => {
       pushCraftNotification('PIV-128 待审批', '点击卡片「查看请求」体验居中弹窗与直给输入框。', 'wait')
     }, 620)
   }, 1400)

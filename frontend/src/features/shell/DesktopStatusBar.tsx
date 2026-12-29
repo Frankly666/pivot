@@ -130,7 +130,7 @@ export function DesktopStatusBar({
         <Item {...action} className="desktop-status__item desktop-status__model" title={`主脑默认模型 ${modelLabel}${hint}`}>
           <SuperAgentMark size={13} strokeWidth={2.2} aria-hidden="true" />
           <span className="desktop-status__label">主脑默认模型</span>
-          <bdi>{modelLabel}</bdi>
+          <span dir="auto">{modelLabel}</span>
         </Item>
       </>}
       {statusBar.map(slot => {

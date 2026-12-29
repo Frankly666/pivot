@@ -42,7 +42,7 @@ function FileRow({ fields }: { fields: NonNullable<ReturnType<typeof record>> })
   const { path, added, removed } = fields
   const probe = isProbeMarkerPath(path)
   return <div data-event-evidence="">
-    {path ? probe ? <span>{displaySummary(path)}</span> : <code><bdi>{path}</bdi></code> : <span>未提供路径</span>}
+    {path ? probe ? <span>{displaySummary(path)}</span> : <code><span dir="auto">{path}</span></code> : <span>未提供路径</span>}
     {added != null && <span aria-label={`请求新增 ${added} 行`}>+{added}</span>}
     {removed != null && <span aria-label={`请求删除 ${removed} 行`}>−{removed}</span>}
   </div>

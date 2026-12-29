@@ -18,7 +18,14 @@ const shellCss = readFileSync(new URL('../src/styles/multica-shell.css', import.
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const designSystem = readFileSync(new URL('../src/styles/design-system.css', import.meta.url), 'utf8')
 const layoutTokens = readFileSync(new URL('../src/styles/layout-tokens.css', import.meta.url), 'utf8')
-const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+const chrome = [
+  '../src/features/shell/MulticaChrome.tsx',
+  '../src/features/shell/MulticaChromeRail.tsx',
+  '../src/features/shell/MulticaChromeWorkPanel.tsx',
+  '../src/features/shell/MulticaChromeWorkOptions.tsx',
+  '../src/features/shell/MulticaChromePageHeader.tsx',
+  '../src/features/shell/multicaChromeTypes.ts',
+].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
 const appShell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')

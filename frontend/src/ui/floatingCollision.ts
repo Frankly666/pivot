@@ -46,11 +46,12 @@ export interface FloatingPosition {
  */
 export function computeFloatingPosition(opts: FloatingOptions): FloatingPosition {
   const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback
-  const inset = finite(opts.inset ?? 16, 16)
-  const gap = finite(opts.gap ?? 8, 8)
+  const nonNegative = (value: number, fallback: number) => Math.max(0, finite(value, fallback))
+  const inset = nonNegative(opts.inset ?? 16, 16)
+  const gap = nonNegative(opts.gap ?? 8, 8)
   const preferred = opts.placement ?? 'bottom-start'
-  const viewportWidth = finite(opts.viewport.width, 0)
-  const viewportHeight = finite(opts.viewport.height, 0)
+  const viewportWidth = nonNegative(opts.viewport.width, 0)
+  const viewportHeight = nonNegative(opts.viewport.height, 0)
   const minLeft = inset
   const maxRight = Math.max(inset, viewportWidth - inset)
   const minTop = Math.max(inset, finite(opts.topObstacle ?? 0, 0))

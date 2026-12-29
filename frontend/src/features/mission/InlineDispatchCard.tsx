@@ -40,10 +40,31 @@ function textValue(value: unknown): string {
 }
 
 function inlineCode(text: string): ReactNode[] {
-  return text.split(/(`[^`]+`)/g).filter(Boolean).map((part, index) => {
-    const code = part.length > 1 && part.startsWith('`') && part.endsWith('`')
-    return code ? <code key={`${part}-${index}`}>{part.slice(1, -1)}</code> : <span key={`${part}-${index}`}>{part}</span>
-  })
+  const nodes: ReactNode[] = []
+  let cursor = 0
+  let opening = -1
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== '`') continue
+    if (opening < 0) {
+      if (cursor < index) nodes.push(<span key={`text-${cursor}`}>{text.slice(cursor, index)}</span>)
+      opening = index
+      cursor = index + 1
+      continue
+    }
+    if (index === opening + 1) {
+      nodes.push(<span key={`empty-${opening}`}>``</span>)
+    } else {
+      nodes.push(<code key={`code-${opening}`}>{text.slice(opening + 1, index)}</code>)
+    }
+    opening = -1
+    cursor = index + 1
+  }
+  if (opening >= 0) {
+    nodes.push(<span key={`unclosed-${opening}`}>{text.slice(opening)}</span>)
+  } else if (cursor < text.length) {
+    nodes.push(<span key={`text-${cursor}`}>{text.slice(cursor)}</span>)
+  }
+  return nodes
 }
 
 function agentLabel(task: WorkItemDto): string {

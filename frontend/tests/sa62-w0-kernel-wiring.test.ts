@@ -10,7 +10,14 @@ import type { KernelTransport } from '../src/lib/transport'
 
 const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
 const appShell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
-const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+const chrome = [
+  '../src/features/shell/MulticaChrome.tsx',
+  '../src/features/shell/MulticaChromeRail.tsx',
+  '../src/features/shell/MulticaChromeWorkPanel.tsx',
+  '../src/features/shell/MulticaChromeWorkOptions.tsx',
+  '../src/features/shell/MulticaChromePageHeader.tsx',
+  '../src/features/shell/multicaChromeTypes.ts',
+].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const globalDispatch = readFileSync(new URL('../src/features/mission/globalDispatch.ts', import.meta.url), 'utf8')
 const chatHost = readFileSync(new URL('../src/features/mission/OrcaChatHost.tsx',import.meta.url),'utf8')
 const composerModels = readFileSync(new URL('../src/features/mission/composerModels.ts', import.meta.url), 'utf8')
