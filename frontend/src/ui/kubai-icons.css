@@ -1,7 +1,3 @@
-.mp-cover [data-kubai-icon] {
-  --kd-b: color-mix(in srgb, var(--p2-ink) 40%, var(--p2-subtle));
-}
-
 @media (prefers-reduced-motion: reduce) {
   [data-kubai-icon], [data-kubai-icon] * {
     animation: none !important;

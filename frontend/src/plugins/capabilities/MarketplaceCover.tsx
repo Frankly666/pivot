@@ -1,9 +1,12 @@
-import BookOpen from 'kubai-icons-react/duotone/icons/book-open'
-import Server from 'kubai-icons-react/duotone/icons/server'
-import Workflow from 'kubai-icons-react/duotone/icons/workflow'
-import { BookOpen as BookGlyph, Cpu, Database, Globe, LayoutPanelTop, Server as ServerGlyph, Terminal, Workflow as WorkflowGlyph } from 'lucide-react'
+import { BookOpen, Cpu, Database, Globe, LayoutPanelTop, Server, Terminal, Workflow } from 'lucide-react'
 import { isSafeImageSrc } from '../../ui/attachmentPreview'
-import { KubaiIcon } from '../../ui/KubaiIcon'
+import codingCover from './covers/coding.webp'
+import dataCover from './covers/data.webp'
+import designCover from './covers/design.webp'
+import docCover from './covers/doc.webp'
+import mcpCover from './covers/mcp.webp'
+import opsCover from './covers/ops.webp'
+import pluginCover from './covers/plugin.webp'
 
 export interface CoverSubject {
   readonly kind: 'skill' | 'mcp' | 'plugin'
@@ -16,6 +19,16 @@ export interface CoverSubject {
 
 type Motif = 'plugin' | 'coding' | 'ops' | 'integration' | 'data' | 'design' | 'doc'
 
+const COVER_ART: Readonly<Record<Motif, string>> = {
+  coding: codingCover,
+  plugin: pluginCover,
+  integration: mcpCover,
+  ops: opsCover,
+  design: designCover,
+  doc: docCover,
+  data: dataCover,
+}
+
 function inferMotif(item: CoverSubject): Motif {
   const cat = (item.category ?? '').toLowerCase()
   if (cat === 'coding' || cat === 'ops' || cat === 'integration' || cat === 'data' || cat === 'design') return cat
@@ -23,8 +36,8 @@ function inferMotif(item: CoverSubject): Motif {
   const key = `${item.slug ?? ''} ${item.name}`.toLowerCase()
   if (item.kind === 'mcp') return 'integration'
   if (item.kind === 'plugin') {
-    if (/code|review|diff|pr-|dev/.test(key)) return 'coding'
     if (/sync|design|ui|preview|ide/.test(key)) return 'design'
+    if (/code|review|diff|pr-|dev/.test(key)) return 'coding'
     if (/ops|perf|triage|alert|monitor/.test(key)) return 'ops'
     if (/publish|deploy|release|flow|ship/.test(key)) return 'plugin'
     return 'doc'
@@ -43,95 +56,28 @@ const BADGE_ICON = {
   integration: Globe,
   data: Database,
   design: LayoutPanelTop,
-  doc: BookGlyph,
-  plugin: WorkflowGlyph,
+  doc: BookOpen,
+  plugin: Workflow,
 } as const
-
-function WireframeMotif({ motif, kind }: { readonly motif: Motif; readonly kind: CoverSubject['kind'] }) {
-  if (motif === 'plugin') {
-    return (
-      <div className="mp-cover__scene mp-cover__scene--plugin" aria-hidden>
-        <span className="mp-cover__plugin-node"><Terminal size={13} strokeWidth={1.7} /></span>
-        <i className="mp-cover__plugin-link" />
-        <span className="mp-cover__plugin-node mp-cover__plugin-node--core">
-          <KubaiIcon icon={Workflow} size={22} color="currentColor" aria-hidden />
-        </span>
-        <i className="mp-cover__plugin-link" />
-        <span className="mp-cover__plugin-node"><Globe size={13} strokeWidth={1.7} /></span>
-      </div>
-    )
-  }
-  if (motif === 'coding') {
-    return (
-      <div className="mp-cover__scene" aria-hidden>
-        <div className="mp-cover__win">
-          <div className="mp-cover__bar"><i /><i /><i /></div>
-          <div className="mp-cover__code">
-            <span className="w-70" /><span className="w-45" /><span className="w-85" /><span className="w-55" />
-          </div>
-        </div>
-      </div>
-    )
-  }
-  if (motif === 'ops') {
-    return (
-      <div className="mp-cover__scene mp-cover__scene--ops" aria-hidden>
-        <div className="mp-cover__metrics"><span /><span /><span /></div>
-        <div className="mp-cover__chart">
-          <b className="h-40" /><b className="h-65" /><b className="h-50" /><b className="h-85" /><b className="h-60" /><b className="h-75" />
-        </div>
-      </div>
-    )
-  }
-  if (motif === 'integration') {
-    const Core = kind === 'mcp' ? Server : kind === 'plugin' ? Workflow : BookOpen
-    return (
-      <div className="mp-cover__scene mp-cover__scene--flow" aria-hidden>
-        <span className="mp-cover__node" />
-        <i className="mp-cover__line" />
-        <span className="mp-cover__node mp-cover__node--core">
-          <KubaiIcon icon={Core} size={20} color="currentColor" aria-hidden />
-        </span>
-        <i className="mp-cover__line" />
-        <span className="mp-cover__node" />
-      </div>
-    )
-  }
-  if (motif === 'data') {
-    return (
-      <div className="mp-cover__scene" aria-hidden>
-        <div className="mp-cover__table"><span className="head" /><span /><span /><span /></div>
-      </div>
-    )
-  }
-  if (motif === 'design') {
-    return (
-      <div className="mp-cover__scene" aria-hidden>
-        <div className="mp-cover__board"><span className="card-a" /><span /><span /></div>
-      </div>
-    )
-  }
-  return (
-    <div className="mp-cover__scene" aria-hidden>
-      <div className="mp-cover__doc">
-        <span className="w-60 strong" /><span className="w-90" /><span className="w-75" /><span className="w-50" />
-      </div>
-    </div>
-  )
-}
 
 export function MarketplaceCover({ item }: { readonly item: CoverSubject }) {
   const motif = inferMotif(item)
-  const BadgeIcon = item.kind === 'plugin' ? WorkflowGlyph : item.kind === 'mcp' ? ServerGlyph : BADGE_ICON[motif]
+  const BadgeIcon = item.kind === 'plugin' ? Workflow : item.kind === 'mcp' ? Server : BADGE_ICON[motif]
   const label = item.badge || (item.kind === 'mcp' ? 'MCP' : item.kind === 'plugin' ? '插件' : 'Skill')
   const safeCover = item.cover_url && isSafeImageSrc(item.cover_url) ? item.cover_url : null
+  const src = safeCover ?? COVER_ART[motif]
   return (
     <div className="mp-cover" data-kind={item.kind} data-motif={motif}>
-      {safeCover ? (
-        <img src={safeCover} alt={item.name} loading="lazy" referrerPolicy="no-referrer" className="mp-cover__img" />
-      ) : (
-        <WireframeMotif motif={motif} kind={item.kind} />
-      )}
+      <img
+        src={src}
+        alt={safeCover ? item.name : ''}
+        aria-hidden={safeCover ? undefined : true}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy={safeCover ? 'no-referrer' : undefined}
+        className="mp-cover__img"
+      />
+      <span className="mp-cover__scrim" aria-hidden />
       <span className="mp-cover__badge">
         <BadgeIcon size={11} strokeWidth={1.9} aria-hidden />
         <span>{label}</span>

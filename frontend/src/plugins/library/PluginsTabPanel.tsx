@@ -7,7 +7,6 @@ import type { KernelTransport } from '../../lib/transport'
 import { useCatalog } from '../capabilities/useCatalog'
 import { MarketplaceCover } from '../capabilities/MarketplaceCover'
 import type { InstalledProps } from '../capabilities/InstalledCapabilities'
-import { HostExtensionsPanel } from './HostExtensionsPanel'
 
 interface PluginsTabProps extends InstalledProps {
   plugins: readonly PluginCatalogDto[]
@@ -39,7 +38,6 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
   const runtime = catalog.failure && plugins.length ? plugins : catalog.data ?? plugins
   const needle = query.trim().toLowerCase()
   const filtered = runtime.filter(plugin => matchesQuery(plugin, needle))
-  const [hostOpen, setHostOpen] = useState(false)
   const [draftsOpen, setDraftsOpen] = useState(false)
   const [removing, setRemoving] = useState<string>()
   const [removeError, setRemoveError] = useState('')
@@ -119,10 +117,6 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
         </article>
       })}
     </div>}
-    <details className="mp-section-box mp-disclosure-panel" onToggle={event => setHostOpen(event.currentTarget.open)}>
-      <summary><ChevronRight size={14} className="mp-disclosure__chev" aria-hidden /><span>微内核扩展</span></summary>
-      {hostOpen && <HostExtensionsPanel api={api} />}
-    </details>
     <details className="mp-section-box mp-disclosure-panel" onToggle={event => setDraftsOpen(event.currentTarget.open)}>
       <summary><ChevronRight size={14} className="mp-disclosure__chev" aria-hidden /><span>已导入工作流草稿</span></summary>
       {draftsOpen && drafts}

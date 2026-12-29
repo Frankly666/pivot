@@ -1,5 +1,5 @@
 import { createElement, lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
-import { Blocks, Palette, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Blocks, Palette, Puzzle, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Extensions, Feedback, Schedule } from '../ui/RailIcons'
 import type { ScreenProps } from './types'
 import type { ConsoleState } from '../lib/store'
@@ -105,6 +105,7 @@ const loadAppearance = once('settings:appearance', () => import('../features/set
 const loadExecutors = once('settings:executors', () => loadSettingsBase().then(() => import('../features/settings/ExecutorsPane')))
 const loadSafety = once('settings:safety', () => import('../features/settings/SafetySettingsPane'))
 const loadCapabilities = once('settings:capabilities', () => import('../plugins/capabilities/Capabilities'))
+const loadExtensions = once('settings:extensions', () => loadSettingsBase().then(() => import('../plugins/library/HostExtensionsPanel')))
 const loadReport = once('renderer:report', () => import('../features/mission/ReportArtifactCard'))
 const loadPlainText = once('renderer:text', () => import('../plugins/plain-text/PlainText'))
 export const loadSettingsModal = once('host:settings', () => loadSettingsBase().then(() => import('../features/settings/SettingsModal')))
@@ -123,6 +124,7 @@ const PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
   'settings:executors': loadExecutors,
   'settings:safety': loadSafety,
   'settings:capabilities': loadCapabilities,
+  'settings:extensions': loadExtensions,
 }
 
 export function preloadView(id: string): void {
@@ -150,6 +152,7 @@ const plugins: readonly ViewPlugin[] = [
   { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: SlidersHorizontal, keywords: 'agent 节点 思考 思考强度 并发 超时 主脑 默认模型 模型 工作机 设备 claude code codex cursor pi hy4std hy4flash', pane: lazy(loadExecutors) } },
   { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆 审批 确认 权限 风险 隐私', pane: lazy(loadSafety) } },
   { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配 工具 技能 插件 扩展', pane: lazy(loadCapabilities) } },
+  { settings: { id: 'extensions', group: 'workspace', title: '功能扩展', order: 40, icon: Puzzle, keywords: '微内核 扩展 功能扩展 plugin.toml 热重载 运行时 开发者 诊断', pane: lazy(loadExtensions) } },
   { renderer: { kind: 'report', card: lazy(loadReport) } },
   { renderer: { kind: 'text', card: lazy(loadPlainText) } },
 ]

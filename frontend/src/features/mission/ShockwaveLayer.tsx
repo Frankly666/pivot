@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from 'react'
 import { captureCapsuleOrigin } from './cardContinuity'
 import { snapshotScale } from './boardSnapshot'
-import { invalidateBoardSnapshot, paintSnapshot, warmBoardSnapshot } from './paintSnapshot'
+import { invalidateBoardSnapshot, markBoardSnapshotDirty, paintSnapshot, warmBoardSnapshot } from './paintSnapshot'
 import { createShockwaveRenderer, type ShockwaveFrame, type ShockwaveRenderer } from './ShockwaveShader'
 import { useReduceMotion } from './boardMotion'
 import './ShockwaveLayer.css'
@@ -56,15 +56,20 @@ export function waveGeometry(width: number, height: number, x: number, fromTop: 
   return { x, y, scale, aspect, radiusAt }
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
 // Sample the same curved front in small strips on browsers without WebGL.
 function drawFallback(ctx: CanvasRenderingContext2D, source: HTMLCanvasElement, stops: string[],
   { x, y, radius, scale, aspect, energy, dark }: ShockwaveFrame) {
   const { width, height } = source
-  const band = 260 * scale
+  const band = 250 * scale
   const stride = Math.max(2, Math.round(5 * scale))
   const step = Math.ceil(width / 24)
+  const energyFade = smoothstep(0, 0.16, energy)
   ctx.clearRect(0, 0, width, height)
-  ctx.globalAlpha = Math.min(energy * 5, 1)
   for (let left = 0; left < width; left += step) {
     const dx = (left + step / 2 - x) * aspect
     const near = Math.sqrt(Math.max(0, (radius - band) ** 2 - dx * dx))
@@ -73,19 +78,25 @@ function drawFallback(ctx: CanvasRenderingContext2D, source: HTMLCanvasElement, 
     const end = Math.min(height, y < 0 ? y + far : y - near)
     for (let line = start; line < end; line += stride) {
       const dy = line + stride / 2 - y
-      const s = (Math.sqrt(dx * dx + dy * dy) - radius - scale) / (68 * scale)
-      const lens = 4.71 * s * Math.exp((1 - s*s) / 2) * energy * scale
-      const k = lens / Math.sqrt(dx * dx * aspect * aspect + dy * dy)
+      const d = (Math.sqrt(dx * dx + dy * dy) - radius) / scale
+      const s = (d - 1) / 68
+      const lens = 4.71 * s * Math.exp((1 - s * s) / 2) * energy
+      const envelope = Math.exp(d * d * (-0.5 / ((dark ? 110 : 90) ** 2))) * energy
+      const activity = Math.max(Math.min(1, Math.abs(lens) * 0.42), Math.min(1, envelope * 1.35))
+      const cover = smoothstep(0.015, 0.28, activity) * (1 - smoothstep(140, 250, Math.abs(d))) * energyFade
+      if (cover < 0.015) continue
+      const k = (lens * scale) / Math.sqrt(dx * dx * aspect * aspect + dy * dy)
       const w = Math.min(step, width - left), h = Math.min(stride, height - line)
       const sx = Math.min(width - w, Math.max(0, left - dx * aspect * k))
       const sy = Math.min(height - h, Math.max(0, line - dy * k))
+      ctx.globalAlpha = cover
       ctx.drawImage(source, sx, sy, w, h, left, line, w, h)
     }
   }
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(1 / aspect, 1)
-  const gradient = ctx.createRadialGradient(0, 0, radius - band, 0, 0, radius + band)
+  const gradient = ctx.createRadialGradient(0, 0, Math.max(0, radius - band), 0, 0, radius + band)
   gradient.addColorStop(0, 'transparent')
   stops.forEach((stop, i) => gradient.addColorStop(0.24 + i * 0.17, stop))
   gradient.addColorStop(1, 'transparent')
@@ -154,6 +165,25 @@ export function ShockwaveLayer({ containerRef }: { readonly containerRef: RefObj
       ? new MutationObserver(() => markDirty(450))
       : null
     themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-material', 'data-density', 'data-wave'] })
+    const isShockwaveMutation = (record: MutationRecord) => {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement
+      if (!target || target.closest('.mission-shockwave')) return true
+      if (record.type === 'childList') {
+        const changed = [...record.addedNodes, ...record.removedNodes]
+        if (changed.length > 0 && changed.every(n => n instanceof Element && n.classList.contains('mission-shockwave'))) return true
+      }
+      return false
+    }
+    const contentObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(records => { if (records.some(r => !isShockwaveMutation(r))) markBoardSnapshotDirty() })
+      : null
+    contentObserver?.observe(host, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-status', 'data-state', 'aria-checked', 'aria-expanded', 'hidden'],
+    })
     let raf = 0
     let cancelPaint: (() => void) | undefined
     const stop = () => {
@@ -223,6 +253,7 @@ export function ShockwaveLayer({ containerRef }: { readonly containerRef: RefObj
       host.removeEventListener('pointerdown', dismiss, true)
       host.removeEventListener('scroll', onScroll, true)
       themeObserver?.disconnect()
+      contentObserver?.disconnect()
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', restore)
       window.removeEventListener('resize', onResize)

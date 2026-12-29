@@ -1,11 +1,24 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { KernelTransport } from '../../lib/transport'
 import { setExtensionEnabled, syncExtensionStates } from '../../registry/extensions'
+import type { ScreenProps } from '../../registry/types'
 import { PageNotice, PluginState } from '../shared/PluginPage'
+import '../capabilities/marketplace.css'
+import './library.css'
 
 type HostData = Awaited<ReturnType<KernelTransport['fetchHostPlugins']>>
 type ExtensionItem = NonNullable<HostData['extensions']>[number]
+
+const BUILTIN_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  capabilities: '能力目录、Skill 与 MCP 挂载引擎',
+  'core-loops': '任务调度主循环、终端会话与本地 Worker 运行时',
+  executors: '执行器探测、模型配置与编排路由',
+  feedback: '反馈上报与问题收集接口',
+  schedules: '定时任务触发与持久化调度器',
+  takeover: '人工接管、审批拦截与状态恢复',
+}
 
 export function ExtensionConfigForm({ ext, busy, onSave }: {
   readonly ext: ExtensionItem
@@ -78,7 +91,7 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
           syncExtensionStates(res.extensions ?? [])
         }
       })
-      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取微内核扩展失败') })
+      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取功能扩展失败') })
       .finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => controller.abort()
   }, [api, rev])
@@ -118,77 +131,107 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
     } finally { setActing(null) }
   }
 
+  const extensions = data?.extensions ?? []
+  const plugins = data?.plugins ?? []
+
   return (
-    <div data-host-extensions="">
+    <div className="mp-stack" data-host-extensions="">
       <div className="pl-bar">
         <span className="pl-count">
-          {data ? `已挂载 ${(data.plugins ?? []).length} 个插件 · ${(data.extensions ?? []).length} 个目录扩展 · ${(data.services ?? []).length} 项服务` : '微内核宿主状态'}
+          {data ? `已安装 ${extensions.length} 个目录扩展 · 系统内置 ${plugins.length} 个模块` : '工作区功能扩展状态'}
         </span>
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
-          aria-label="刷新微内核扩展" disabled={busy} onClick={() => refresh(n => n + 1)}>
+          aria-label="刷新功能扩展" disabled={busy} onClick={() => refresh(n => n + 1)}>
           <RefreshCw aria-hidden size={16} className={busy ? 'p2p-spin' : undefined} />
         </button>
       </div>
       {notice && <PageNotice tone="ok" role="status">{notice}</PageNotice>}
       {error && <PageNotice tone="danger" role="alert">{error}</PageNotice>}
-      {busy && !data && <PluginState variant="loading" compact title="正在读取微内核扩展…" />}
+      {busy && !data && <PluginState variant="loading" compact title="正在读取功能扩展…" />}
       {data && (
-        <div className="pl-list">
+        <>
           {(data.diagnostics ?? []).map((diag, idx) => (
             <PageNotice key={`${diag.name}-${idx}`} tone="danger" role="alert">
               扩展 {diag.name} 加载失败（已隔离）：{diag.error}
             </PageNotice>
           ))}
-          {(data.extensions ?? []).map(ext => (
-            <details key={`ext-${ext.id}`} data-dropin-extension={ext.id}>
-              <summary>
-                <span className="pl-info">
-                  <span className="pl-info__head"><strong>{ext.name}</strong><code>v{ext.version}</code></span>
-                  <span>{ext.description || ext.id}</span>
-                </span>
-                <button type="button" className="p2p-btn p2p-btn--ghost" disabled={acting === ext.id}
-                  title="零重启重新加载扩展代码" onClick={e => { e.preventDefault(); e.stopPropagation(); void onReload(ext.id) }}>
-                  <RotateCcw size={13} aria-hidden />热重载
-                </button>
-                <button type="button" className="p2p-btn p2p-btn--ghost" disabled={acting === ext.id}
-                  onClick={e => { e.preventDefault(); e.stopPropagation(); void onToggle(ext.id, !ext.enabled) }}>
-                  {ext.enabled ? '停用' : '启用'}
-                </button>
-                <ChevronRight aria-hidden size={16} />
-              </summary>
-              <div className="pl-details">
-                <dl>
-                  <dt>扩展标识</dt><dd>{ext.id}</dd>
-                  <dt>状态</dt><dd>{ext.enabled ? '已启用' : '已停用'}</dd>
-                  <dt>能力形态</dt><dd>{[ext.has_backend && '后端', ext.has_frontend && '前端'].filter(Boolean).join(' + ') || '仅清单'}</dd>
-                </dl>
-                <ExtensionConfigForm ext={ext} busy={acting === ext.id} onSave={onSaveConfig} />
+          {extensions.length > 0 ? (
+            <div className="pl-list">
+              {extensions.map(ext => (
+                <details key={`ext-${ext.id}`} data-dropin-extension={ext.id}>
+                  <summary>
+                    <span className="pl-info">
+                      <span className="pl-info__head"><strong>{ext.name}</strong><code>v{ext.version}</code></span>
+                      <span>{ext.description || ext.id}</span>
+                    </span>
+                    <button type="button" className="p2p-btn p2p-btn--ghost" disabled={acting === ext.id}
+                      title="零重启重新加载扩展代码" onClick={e => { e.preventDefault(); e.stopPropagation(); void onReload(ext.id) }}>
+                      <RotateCcw size={13} aria-hidden />热重载
+                    </button>
+                    <button type="button" className="p2p-btn p2p-btn--ghost" disabled={acting === ext.id}
+                      onClick={e => { e.preventDefault(); e.stopPropagation(); void onToggle(ext.id, !ext.enabled) }}>
+                      {ext.enabled ? '停用' : '启用'}
+                    </button>
+                    <ChevronRight aria-hidden size={16} />
+                  </summary>
+                  <div className="pl-details">
+                    <dl>
+                      <dt>扩展标识</dt><dd>{ext.id}</dd>
+                      <dt>状态</dt><dd>{ext.enabled ? '已启用' : '已停用'}</dd>
+                      <dt>能力形态</dt><dd>{[ext.has_backend && '后端', ext.has_frontend && '前端'].filter(Boolean).join(' + ') || '仅清单'}</dd>
+                    </dl>
+                    <ExtensionConfigForm ext={ext} busy={acting === ext.id} onSave={onSaveConfig} />
+                  </div>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <PageNotice tone="neutral" role="status">
+              当前未安装目录扩展。如需无改内核扩展页面或后端接口，可在工作区运行 <code>./pivot plugin new my-extension</code>，支持零重启热重载与配置表单。
+            </PageNotice>
+          )}
+          <details className="mp-section-box mp-disclosure-panel">
+            <summary>
+              <ChevronRight size={14} className="mp-disclosure__chev" aria-hidden />
+              <span>系统内置运行时（开发者诊断）</span>
+            </summary>
+            {plugins.length > 0 ? (
+              <div className="pl-list">
+                {plugins.map(plugin => (
+                  <details key={plugin.name} data-host-plugin={plugin.name}>
+                    <summary>
+                      <span className="pl-info">
+                        <span className="pl-info__head"><strong>{plugin.name}</strong></span>
+                        <span>{BUILTIN_DESCRIPTIONS[plugin.name] ?? '系统内置运行模块'}</span>
+                      </span>
+                      <span className="pl-access">已挂载</span>
+                      <ChevronRight aria-hidden size={16} />
+                    </summary>
+                    <div className="pl-details">
+                      <dl>
+                        <dt>提供服务</dt><dd>{(plugin.provides ?? []).join('、') || '无'}</dd>
+                        <dt>依赖项</dt><dd>{(plugin.requires ?? []).join('、') || '无'}</dd>
+                      </dl>
+                    </div>
+                  </details>
+                ))}
               </div>
-            </details>
-          ))}
-          {(data.plugins ?? []).map(plugin => (
-            <details key={plugin.name} data-host-plugin={plugin.name}>
-              <summary>
-                <span className="pl-info">
-                  <span className="pl-info__head"><strong>{plugin.name}</strong><code>FeaturePlugin</code></span>
-                  <span>依赖：{(plugin.requires ?? []).join('、') || '无'}</span>
-                </span>
-                <span className="pl-access">已挂载</span>
-                <ChevronRight aria-hidden size={16} />
-              </summary>
-              <div className="pl-details">
-                <dl>
-                  <dt>提供服务</dt><dd>{(plugin.provides ?? []).join('、') || '无'}</dd>
-                  <dt>依赖项</dt><dd>{(plugin.requires ?? []).join('、') || '无'}</dd>
-                </dl>
-              </div>
-            </details>
-          ))}
-          <PageNotice tone="ok" role="status">
-            新建零改内核扩展：在工作区运行 <code>./pivot plugin new my-extension</code>，支持热重载与声明式配置表单。
-          </PageNotice>
-        </div>
+            ) : <p className="pl-count">暂无内置运行时记录。</p>}
+          </details>
+        </>
       )}
+    </div>
+  )
+}
+
+export default function HostExtensionsSettingsPane(props: Partial<ScreenProps>) {
+  const api = useSharedTransport(props.transport)
+  return (
+    <div className="plugin-library pl-settings-pane">
+      <div className="pl-heading pl-settings-pane__head">
+        <p>管理工作区自定义 <code>plugin.toml</code> 目录扩展；任务插件、MCP 与 Skill 请在左侧「插件」页面管理。</p>
+      </div>
+      <HostExtensionsPanel api={api} />
     </div>
   )
 }

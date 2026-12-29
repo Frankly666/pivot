@@ -27,6 +27,11 @@ function cancelWarmSchedule() {
   cancelWarm = null
 }
 
+/** Mark the cached board shell snapshot dirty without cancelling or spamming idle warm timers. */
+export function markBoardSnapshotDirty() {
+  cacheDirty = true
+}
+
 /** Mark the cached board shell snapshot dirty and release its canvas reference. */
 export function invalidateBoardSnapshot() {
   cacheDirty = true
@@ -45,7 +50,7 @@ function canReuseCache(host: HTMLElement, mode: 'native' | 'fallback', dark: boo
   if (cacheDirty || !cachedSnapshot) return null
   if (cachedSnapshot.host !== host || cachedSnapshot.mode !== mode || cachedSnapshot.dark !== dark) return null
   if (cachedSnapshot.width !== Math.round(width) || cachedSnapshot.height !== Math.round(height)) return null
-  if (performance.now() - cachedSnapshot.at > 30_000) return null
+  if (performance.now() - cachedSnapshot.at > 1_500) return null
   return cachedSnapshot
 }
 

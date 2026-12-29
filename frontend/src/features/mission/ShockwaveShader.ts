@@ -19,11 +19,13 @@ export interface ShockwaveRenderer {
   destroy(): void
 }
 
+export const SHOCKWAVE_BAND_PX = 250
+
 const VERTEX = `attribute vec2 aPosition;
 varying vec2 vUv;
 void main() { vUv = aPosition * 0.5 + 0.5; gl_Position = vec4(aPosition, 0.0, 1.0); }`
 
-const FRAGMENT = `precision highp float;
+export const SHOCKWAVE_FRAGMENT_SOURCE = `precision highp float;
 varying vec2 vUv;
 uniform sampler2D uTexture;
 uniform vec2 uResolution;
@@ -52,6 +54,7 @@ void main() {
   float s = (d - 1.) * 0.01470588235;
   float lens = 4.71 * s * exp(0.5 - 0.5 * s * s) * uEnergy;
   float envelope = exp(d * d * uParams.y) * uEnergy;
+  float crest = exp(-d * d * 0.0018) * uEnergy;
   vec2 edge = min(px, uResolution - px) * uParams.x;
   vec2 face = 1. - smoothstep(vec2(0.), vec2(19.), edge);
   vec2 bevel = sign(uResolution * 0.5 - px) * face * face;
@@ -68,16 +71,20 @@ void main() {
     float strength = (0.42 + 0.10 * smoothstep(20., 100., d)) * envelope;
     color = 1. - (1. - paper) * (1. - light * strength);
     color = mix(color, vec3(1.), 0.42 * rim * rim * envelope);
+    color = min(vec3(1.0), color + vec3(0.92, 0.96, 1.0) * (0.09 * crest));
   } else {
     color = mix(paper, paper * min(light * 1.17, vec3(1.)), 0.23 * envelope);
     color = mix(color, vec3(1.), 0.43 * rim * rim * envelope);
+    color = mix(color, vec3(1.0), 0.14 * crest);
   }
-  float cover = (1. - smoothstep(185., 335., abs(d))) * smoothstep(0., 0.16, uEnergy);
-  gl_FragColor = vec4(color, cover);
+  float activity = max(clamp(abs(lens) * 0.42, 0.0, 1.0), clamp(envelope * 1.35, 0.0, 1.0));
+  float bandFade = 1. - smoothstep(140., 250., abs(d));
+  float cover = smoothstep(0.015, 0.28, activity) * bandFade * smoothstep(0., 0.16, uEnergy);
+  gl_FragColor = vec4(color * cover, cover);
 }`
 
 const VERTEX_300 = `#version 300 es\n${VERTEX.replace('attribute', 'in').replace('varying', 'out')}`
-const FRAGMENT_300 = `#version 300 es\n${FRAGMENT.replace('varying vec2 vUv;', 'in vec2 vUv; out vec4 fragColor;').replace(/texture2D/g, 'texture').replace('gl_FragColor', 'fragColor')}`
+const FRAGMENT_300 = `#version 300 es\n${SHOCKWAVE_FRAGMENT_SOURCE.replace('varying vec2 vUv;', 'in vec2 vUv; out vec4 fragColor;').replace(/texture2D/g, 'texture').replace('gl_FragColor', 'fragColor')}`
 
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type)
@@ -93,12 +100,13 @@ function unavailable(): ShockwaveRenderer {
 }
 
 function makeRenderer(canvas: HTMLCanvasElement): ShockwaveRenderer {
-  const webgl2 = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: false })
-  const gl = webgl2 ?? canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false })
+  const attrs: WebGLContextAttributes = { alpha: true, antialias: false, premultipliedAlpha: true }
+  const webgl2 = canvas.getContext('webgl2', attrs)
+  const gl = webgl2 ?? canvas.getContext('webgl', attrs)
   if (!gl) return unavailable()
   const context = gl
   const vertex = compile(gl, gl.VERTEX_SHADER, webgl2 ? VERTEX_300 : VERTEX)
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, webgl2 ? FRAGMENT_300 : FRAGMENT)
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, webgl2 ? FRAGMENT_300 : SHOCKWAVE_FRAGMENT_SOURCE)
   if (!vertex || !fragment) {
     if (vertex) gl.deleteShader(vertex)
     if (fragment) gl.deleteShader(fragment)
@@ -161,7 +169,7 @@ function makeRenderer(canvas: HTMLCanvasElement): ShockwaveRenderer {
       if (!hasSnapshot) return false
       try {
         clear()
-        const band = 335 * frame.scale
+        const band = SHOCKWAVE_BAND_PX * frame.scale
         const rMin = Math.max(0, frame.radius - band)
         const rMax = frame.radius + band
         const aspect = Math.max(0.001, frame.aspect)

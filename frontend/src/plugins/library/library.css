@@ -13,6 +13,9 @@
 }
 
 .plugin-library [hidden] { display: none; }
+.plugin-library.pl-settings-pane { background: transparent; overflow: visible; padding: 0; }
+.plugin-library .pl-settings-pane__head { align-items: flex-start; margin-bottom: 16px; }
+.plugin-library .pl-settings-pane__head p { margin-top: 4px; }
 
 .plugin-library .pl-frame {
   max-width: var(--p2-content-max);
