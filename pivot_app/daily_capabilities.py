@@ -27,14 +27,14 @@ class ReadSkillInput(BaseModel):
 class SearchMarketplaceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(default="", max_length=120)
-    kind: Literal["all", "skill", "mcp", "tool"] = "all"
+    kind: Literal["all", "skill", "mcp", "tool", "plugin"] = "all"
 
 
 class InstallCapabilityInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     marketplace_id: str = Field(default="", max_length=160)
     url: str = Field(default="", max_length=500)
-    kind: Literal["", "skill", "mcp", "tool"] = ""
+    kind: Literal["", "skill", "mcp", "tool", "plugin"] = ""
     slug: str = Field(default="", max_length=40)
     name: str = Field(default="", max_length=60)
     summary: str = Field(default="", max_length=200)
@@ -46,6 +46,8 @@ class InstallCapabilityInput(BaseModel):
     mcp_command: str = Field(default="", max_length=64)
     mcp_args: list[str] = Field(default_factory=list, max_length=24)
     mcp_env_keys: list[str] = Field(default_factory=list, max_length=16)
+    plugin_yaml: dict[str, Any] | None = None
+    files: dict[str, str] = Field(default_factory=dict)
 
 
 class ManageCapabilityInput(BaseModel):
@@ -162,6 +164,9 @@ def _inline_definition(inp: InstallCapabilityInput) -> dict[str, Any]:
             srv = {"type": "stdio", "command": inp.mcp_command, "args": list(inp.mcp_args), "env": {k: "" for k in inp.mcp_env_keys}}
         return {"kind": "mcp", "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
                 "category": inp.category, "access_tier": inp.access_tier, "mcp": {inp.slug: srv}}
+    if inp.kind == "plugin":
+        return {"kind": "plugin", "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
+                "category": inp.category, "access_tier": inp.access_tier, "plugin_yaml": inp.plugin_yaml or {}, "files": inp.files}
     return {"kind": inp.kind, "slug": inp.slug, "name": inp.name or inp.slug, "summary": inp.summary,
             "category": inp.category, "access_tier": inp.access_tier, "command": inp.mcp_command, "args": list(inp.mcp_args)}
 
@@ -239,7 +244,7 @@ def _read_and_search_tools(ctx: dict[str, Any], workspace: Path, runs: list[dict
 
     return [
         Tool("read_skill", "读取已启用 Skill 的完整 SKILL.md 正文（支持能力库与本机 .agents/skills）。", ReadSkillInput, read_skill, read_only=True),
-        Tool("search_marketplace", "搜索 Pivot 多源能力商城中的 Skill 与 MCP 目录。", SearchMarketplaceInput, search_mp, read_only=True),
+        Tool("search_marketplace", "搜索 Pivot 多源能力商城中的 Skill、MCP 与插件目录。", SearchMarketplaceInput, search_mp, read_only=True),
     ]
 
 
@@ -286,7 +291,7 @@ def _install_and_mcp_tools(ctx: dict[str, Any], runs: list[dict[str, Any]]) -> l
         return ToolResult(out, is_error=not ok)
 
     return [
-        Tool("install_capability", "从商城 ID、HTTPS URL 或内联定义安装 Skill / MCP，立即在对话与所有 Worker 中生效。", InstallCapabilityInput, install_cap),
+        Tool("install_capability", "从商城 ID、HTTPS URL 或内联定义安装 Skill、MCP 或插件，立即热生效。", InstallCapabilityInput, install_cap),
         Tool("manage_capability", "列出、启用、停用、切换自动装配、卸载能力，或订阅新的商城目录源。", ManageCapabilityInput, manage_cap),
         Tool("mcp_tools", "列出已启用 MCP 服务的实时工具清单，或动态调用任意 MCP 工具。", McpGatewayInput, mcp_gateway),
     ]

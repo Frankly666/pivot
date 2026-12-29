@@ -1,4 +1,4 @@
-import { BookOpen, Cpu, Database, Globe, LayoutPanelTop, Server, Terminal, Wrench } from 'lucide-react'
+import { BookOpen, Cpu, Database, Globe, LayoutPanelTop, Server, Terminal, Workflow, Wrench } from 'lucide-react'
 import type { MarketplaceItem } from '../../contracts/marketplace'
 import { isSafeImageSrc } from '../../ui/attachmentPreview'
 
@@ -13,6 +13,17 @@ const CATEGORY_ICON = {
 } as const
 
 function WireframeMotif({ category, kind }: { readonly category: string; readonly kind: string }) {
+  if (kind === 'plugin') {
+    return (
+      <div className="mp-cover__scene mp-cover__scene--plugin" aria-hidden>
+        <span className="mp-cover__plugin-node"><Workflow size={15} /></span>
+        <i className="mp-cover__plugin-link" />
+        <span className="mp-cover__plugin-node mp-cover__plugin-node--core"><Workflow size={19} /></span>
+        <i className="mp-cover__plugin-link" />
+        <span className="mp-cover__plugin-node"><Workflow size={15} /></span>
+      </div>
+    )
+  }
   if (category === 'coding') {
     return (
       <div className="mp-cover__scene mp-cover__scene--coding" aria-hidden>
@@ -81,7 +92,7 @@ function WireframeMotif({ category, kind }: { readonly category: string; readonl
 }
 
 export function MarketplaceCover({ item }: { readonly item: MarketplaceItem }) {
-  const Icon = CATEGORY_ICON[item.category as keyof typeof CATEGORY_ICON] ?? (item.kind === 'mcp' ? Server : Wrench)
+  const Icon = item.kind === 'plugin' ? Workflow : CATEGORY_ICON[item.category as keyof typeof CATEGORY_ICON] ?? (item.kind === 'mcp' ? Server : Wrench)
   const safeCover = item.cover_url && isSafeImageSrc(item.cover_url) ? item.cover_url : null
   return (
     <div className="mp-cover" data-kind={item.kind} data-category={item.category}>
@@ -92,7 +103,7 @@ export function MarketplaceCover({ item }: { readonly item: MarketplaceItem }) {
       )}
       <span className="mp-cover__badge">
         <Icon size={11} strokeWidth={1.9} aria-hidden />
-        <span>{item.kind === 'mcp' ? 'MCP' : item.kind === 'tool' ? 'Tool' : 'Skill'}</span>
+        <span>{item.kind === 'mcp' ? 'MCP' : item.kind === 'plugin' ? '插件' : 'Skill'}</span>
       </span>
     </div>
   )

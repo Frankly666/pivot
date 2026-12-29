@@ -308,6 +308,16 @@
 .mp-cover__board { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; height: 100%; }
 .mp-cover__board span { border: 1px solid var(--p2-border); border-radius: 8px; background: var(--p2-surface); }
 .mp-cover__board .card-a { grid-row: span 2; background: color-mix(in srgb, var(--p2-ink) 6%, var(--p2-surface)); }
+.mp-cover__scene--plugin { gap: 0; }
+.mp-cover__plugin-node {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--p2-border);
+  border-radius: 9px; background: var(--p2-surface); color: var(--p2-muted);
+}
+.mp-cover__plugin-node--core {
+  width: 46px; height: 46px; border-radius: 14px; color: var(--p2-ink);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--p2-ink) 10%, transparent);
+}
+.mp-cover__plugin-link { flex: 1; height: 1px; background: var(--p2-border); }
 
 .mp-card__body { display: flex; flex: 1; flex-direction: column; gap: 5px; padding: 12px 13px 10px; }
 .mp-card__head { display: flex; align-items: center; gap: 5px; }

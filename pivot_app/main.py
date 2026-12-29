@@ -91,8 +91,9 @@ def create_app(
     receipt_policy: ReceiptPolicy | None = None,
 ) -> FastAPI:
     cfg = settings or AppSettings.from_env()
-    search_dirs = [cfg.root_dir / "plugins", *cfg.plugin_paths]
-    plugins, host = PluginRegistry(search_dirs, builtin_root=search_dirs[0]), PluginHost()
+    builtin_root = Path(__file__).resolve().parents[1] / "plugins"
+    search_dirs = [cfg.root_dir / "plugins", builtin_root, *cfg.plugin_paths]
+    plugins, host = PluginRegistry(search_dirs, builtin_root=builtin_root), PluginHost()
     from pivot_app.blobs import verified_blob
     ledger = Ledger(
         cfg.database_url, plugin_exists=plugins.exists,

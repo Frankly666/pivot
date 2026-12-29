@@ -7,11 +7,13 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
+import yaml
 from sqlalchemy import select
 
 from pivot_app.capabilities import CapabilityStore, catalog as builtin_plugin_skills, install as install_cap, validate as validate_cap
 from pivot_app.marketplace_builtin import BUILTIN_CATALOG_ID, BUILTIN_CATALOG_NAME, BUILTIN_MARKETPLACE_ITEMS, MARKETPLACE_CATEGORIES
 from pivot_app.mcp_client import invalidate_mcp_cache
+from pivot_app.marketplace_plugins import MARKETPLACE_PLUGIN_NS, install_marketplace_plugin
 from pivot_ledger import LedgerError, schema as S
 from pivot_ledger.equipment import CAPABILITY_NS, ACCESS_TIERS, capability_key, tier_rank
 from pivot_ledger.types import utcnow
@@ -123,13 +125,21 @@ def _parse_frontmatter(text: str) -> tuple[str, str]:
 
 def _normalize_entry(raw: dict[str, Any], catalog_id: str, catalog_name: str, source_default_url: str = "") -> dict[str, Any] | None:
     kind = str(raw.get("kind") or "")
-    if kind not in {"skill", "mcp", "tool"}:
-        return None
-    slug = _normalize_slug(str(raw.get("slug") or raw.get("name") or ""))
-    if not _SLUG_RE.fullmatch(slug):
+    if kind not in {"skill", "mcp", "tool", "plugin"}:
         return None
     payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else raw
-    tier = str(raw.get("access_tier") or "readonly")
+    plugin_yaml = payload.get("plugin_yaml") if kind == "plugin" else None
+    if kind == "plugin" and isinstance(plugin_yaml, str):
+        try:
+            plugin_yaml = yaml.safe_load(plugin_yaml)
+        except yaml.YAMLError:
+            return None
+    if kind == "plugin" and (not isinstance(plugin_yaml, dict) or plugin_yaml.get("apiVersion") != "pivot.plugin/v1"):
+        return None
+    slug = _normalize_slug(str(raw.get("slug") or raw.get("name") or (plugin_yaml or {}).get("name") or ""))
+    if not _SLUG_RE.fullmatch(slug):
+        return None
+    tier = str(raw.get("access_tier") or (plugin_yaml or {}).get("access") or "readonly")
     if tier not in ACCESS_TIERS:
         tier = "readonly"
     mcp_val = payload.get("mcp") if kind == "mcp" and isinstance(payload.get("mcp"), dict) else None
@@ -138,16 +148,19 @@ def _normalize_entry(raw: dict[str, Any], catalog_id: str, catalog_name: str, so
         return None
     if kind == "mcp" and not mcp_val:
         return None
+    files = payload.get("files") if kind == "plugin" and isinstance(payload.get("files"), dict) else {}
+    plugin_digest = json.dumps({"plugin_yaml": plugin_yaml, "files": files}, ensure_ascii=False, sort_keys=True)
     env_keys = sorted({str(k) for srv in (mcp_val or {}).values() if isinstance(srv, dict) for k in {**(srv.get("env") or {}), **(srv.get("headers") or {})}})
-    sha = str(raw.get("sha256") or "") or hashlib.sha256((content or json.dumps(mcp_val or {}, sort_keys=True)).encode("utf-8")).hexdigest()
+    digest_input = plugin_digest if kind == "plugin" else (content or json.dumps(mcp_val or {}, sort_keys=True))
+    sha = str(raw.get("sha256") or "") or hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
     return {
         "id": str(raw.get("id") or f"{catalog_id}/{slug}"),
         "catalog_id": catalog_id,
         "catalog_name": catalog_name,
         "kind": kind,
         "slug": slug,
-        "name": str(raw.get("name") or slug)[:60],
-        "version": str(raw.get("version") or "1.0.0")[:32],
+        "name": str(raw.get("name") or (plugin_yaml or {}).get("name") or slug)[:60],
+        "version": str(raw.get("version") or (plugin_yaml or {}).get("version") or "1.0.0")[:32],
         "publisher": str(raw.get("publisher") or catalog_id)[:40],
         "verified": bool(raw.get("verified", catalog_id == BUILTIN_CATALOG_ID)),
         "category": str(raw.get("category") or "integration")[:32],
@@ -165,6 +178,8 @@ def _normalize_entry(raw: dict[str, Any], catalog_id: str, catalog_name: str, so
         "mcp": mcp_val,
         "command": str(payload.get("command") or "") or None if kind == "tool" else None,
         "args": list(payload.get("args") or []) if kind == "tool" else [],
+        "plugin_yaml": plugin_yaml,
+        "files": files,
     }
 
 
@@ -193,6 +208,18 @@ def _scan_local_source(src: dict[str, Any]) -> tuple[list[dict[str, Any]], str |
         except ValueError:
             continue
         if isinstance(raw, dict) and (norm := _normalize_entry({**raw, "kind": "mcp", "verified": False}, src["id"], src["name"])):
+            items.append(norm)
+    for plugin_file in sorted(base.glob("plugins/*/plugin.yaml"))[:40]:
+        try:
+            plugin_yaml = yaml.safe_load(plugin_file.read_text(encoding="utf-8"))
+            files = {p.relative_to(plugin_file.parent).as_posix(): p.read_text(encoding="utf-8")
+                     for p in plugin_file.parent.rglob("*") if p.is_file() and p.name != "plugin.yaml" and p.suffix != ".py"}
+        except (OSError, UnicodeError, yaml.YAMLError):
+            continue
+        summary = plugin_yaml.get("summary", "") if isinstance(plugin_yaml, dict) else ""
+        raw = {"kind": "plugin", "slug": plugin_file.parent.name, "name": plugin_file.parent.name,
+               "plugin_yaml": plugin_yaml, "files": files, "summary": summary, "verified": False}
+        if norm := _normalize_entry(raw, src["id"], src["name"]):
             items.append(norm)
     return items, None
 
@@ -225,11 +252,15 @@ def _source_host(url: str) -> str:
     return urlsplit(url).hostname.lower() if url and urlsplit(url).hostname else ""
 
 
-def _enrich_item(item: dict[str, Any], installed_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _enrich_item(item: dict[str, Any], installed_map: dict[str, dict[str, Any]], plugins: Any) -> dict[str, Any]:
     key = capability_key(item["kind"], item["slug"])
     rec = installed_map.get(key)
+    loaded = plugins.get(item["slug"]) if item["kind"] == "plugin" and plugins else None
+    builtin_plugin = bool(loaded and plugins.is_builtin(item["slug"])) if loaded else False
+    if item["kind"] == "plugin" and loaded and rec is None:
+        rec = {"version": loaded.manifest.version, "sha256": loaded.sha256, "enabled": True, "auto_attach": True}
     executable = item["kind"] == "tool" or (item["kind"] == "mcp" and any(isinstance(s, dict) and s.get("type") == "stdio" for s in (item.get("mcp") or {}).values()))
-    review_required = bool(not item["verified"] or executable or item["access_tier"] != "readonly" or item["env_keys"])
+    review_required = bool(item["kind"] == "plugin" or not item["verified"] or executable or item["access_tier"] != "readonly" or item["env_keys"])
     env_status = {k: bool(os.environ.get(k)) for k in item["env_keys"]}
     update_available = bool(rec and item.get("version") and rec.get("version") and rec.get("marketplace_id") == item["id"] and rec.get("version") != item.get("version"))
     hold: str | None = None
@@ -240,7 +271,9 @@ def _enrich_item(item: dict[str, Any], installed_map: dict[str, dict[str, Any]])
             hold = "repository"
     return {
         **{k: v for k, v in item.items() if k not in {"content"}},
-        "preview": (item["content"][:1800] if item["kind"] == "skill" and item.get("content") else json.dumps({"mcpServers": item.get("mcp") or {}}, ensure_ascii=False, indent=2)),
+        "preview": (item["content"][:1800] if item["kind"] == "skill" and item.get("content") else
+                    json.dumps(item["plugin_yaml"], ensure_ascii=False, indent=2) if item["kind"] == "plugin" else
+                    json.dumps({"mcpServers": item.get("mcp") or {}}, ensure_ascii=False, indent=2)),
         "executable": executable,
         "review_required": review_required,
         "env_status": env_status,
@@ -251,6 +284,7 @@ def _enrich_item(item: dict[str, Any], installed_map: dict[str, dict[str, Any]])
         "installed_sha256": rec.get("sha256") if rec else None,
         "update_available": update_available,
         "update_hold_reason": hold,
+        "builtin_plugin": builtin_plugin,
     }
 
 
@@ -274,6 +308,8 @@ def _collect_all_raw(ledger: Any, plugins: Any, *, force_refresh: bool) -> tuple
 def build_marketplace_snapshot(ledger: Any, plugins: Any, _settings: Any, *, force_refresh: bool = False) -> dict[str, Any]:
     with ledger.readonly() as db:
         installed_map = {r.key: dict(r.value or {}) for r in db.scalars(select(S.Setting).where(S.Setting.namespace == CAPABILITY_NS)).all()}
+        plugin_map = {f"plugin:{r.key}": dict(r.value or {}) for r in db.scalars(select(S.Setting).where(S.Setting.namespace == MARKETPLACE_PLUGIN_NS)).all()}
+    installed_map.update(plugin_map)
     collected, sources_view = _collect_all_raw(ledger, plugins, force_refresh=force_refresh)
     seen_ids: set[str] = set()
     enriched: list[dict[str, Any]] = []
@@ -282,7 +318,7 @@ def build_marketplace_snapshot(ledger: Any, plugins: Any, _settings: Any, *, for
         if raw["id"] in seen_ids:
             continue
         seen_ids.add(raw["id"])
-        item = _enrich_item(raw, installed_map)
+        item = _enrich_item(raw, installed_map, plugins)
         if item["installed"]:
             matched_keys.add(capability_key(item["kind"], item["slug"]))
         enriched.append(item)
@@ -290,7 +326,7 @@ def build_marketplace_snapshot(ledger: Any, plugins: Any, _settings: Any, *, for
         {"kind": rec.get("kind"), "slug": rec.get("slug"), "name": rec.get("name"), "summary": rec.get("summary") or "",
          "access_tier": rec.get("access_tier") or "readonly", "enabled": bool(rec.get("enabled", True)),
          "auto_attach": bool(rec.get("auto_attach", True)), "source": rec.get("source") or "user", "sha256": rec.get("sha256") or ""}
-        for key, rec in sorted(installed_map.items()) if key not in matched_keys and rec.get("kind") in {"skill", "mcp", "tool"}
+        for key, rec in sorted(installed_map.items()) if key not in matched_keys and rec.get("kind") in {"skill", "mcp", "tool", "plugin"}
     ]
     return {
         "schema_version": 1,
@@ -315,9 +351,19 @@ def _definition_from_url(url: str) -> dict[str, Any]:
         if isinstance(data.get("mcpServers"), dict) and len(data["mcpServers"]) == 1:
             slug, spec = next(iter(data["mcpServers"].items()))
             return {"kind": "mcp", "slug": _normalize_slug(slug), "name": slug, "summary": f"从 {safe_url} 导入", "access_tier": "worktree", "mcp": {_normalize_slug(slug): spec}, "source_url": safe_url}
-        if data.get("kind") in {"skill", "mcp", "tool"}:
+        if data.get("kind") in {"skill", "mcp", "tool", "plugin"}:
             return {**data, "slug": _normalize_slug(str(data.get("slug") or data.get("name") or "")), "source_url": data.get("source_url") or safe_url}
         raise LedgerError("invalid_capability", "JSON 不是合法的 mcpServers 或能力定义。", status=422)
+    try:
+        plugin_yaml = yaml.safe_load(text)
+    except yaml.YAMLError:
+        plugin_yaml = None
+    if isinstance(plugin_yaml, dict) and plugin_yaml.get("apiVersion") == "pivot.plugin/v1":
+        slug = _normalize_slug(str(plugin_yaml.get("name") or Path(urlsplit(safe_url).path).stem))
+        return {"kind": "plugin", "slug": slug, "name": plugin_yaml.get("name") or slug,
+                "summary": plugin_yaml.get("summary") or "", "version": plugin_yaml.get("version") or "1.0.0",
+                "access_tier": plugin_yaml.get("access") or "readonly", "plugin_yaml": plugin_yaml,
+                "files": {}, "source_url": safe_url}
     fm_name, fm_desc = _parse_frontmatter(text)
     fallback_slug = Path(urlsplit(safe_url).path).stem or "remote-skill"
     if fallback_slug.lower() == "skill":
@@ -343,6 +389,8 @@ def install_marketplace_item(
             body["content"] = found["content"]
         elif found["kind"] == "mcp":
             body["mcp"] = found["mcp"]
+        elif found["kind"] == "plugin":
+            body["plugin_yaml"], body["files"] = found["plugin_yaml"], found.get("files") or {}
         else:
             body["command"], body["args"] = found["command"], found["args"]
         meta = {"marketplace_id": found["id"], "catalog_id": found["catalog_id"], "version": found["version"], "source_url": found.get("source_url") or ""}
@@ -356,6 +404,13 @@ def install_marketplace_item(
     else:
         raise LedgerError("invalid_request", "必须提供 item_id、url 或 definition。", status=422)
     kind, slug = str(body.get("kind") or ""), str(body.get("slug") or "")
+    if kind == "plugin":
+        plugin_yaml = body.get("plugin_yaml")
+        return {"capability": install_marketplace_plugin(
+            ledger, plugins, settings, slug=slug, plugin_yaml=plugin_yaml,
+            files=body.get("files") if isinstance(body.get("files"), dict) else {},
+            meta={**meta, "marketplace_id": meta.get("marketplace_id") or ""}, bus=bus),
+            "item_id": meta.get("marketplace_id")}
     parsed = validate_cap(body, kind=kind, slug=slug)
     stored = install_cap(ledger, CapabilityStore(ledger, settings), kind, slug, parsed.model_dump(mode="json"))
     enriched = {**stored, **meta, "enabled": auto_enable, "auto_attach": True}

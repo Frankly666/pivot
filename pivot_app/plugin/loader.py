@@ -157,6 +157,21 @@ class PluginRegistry:
         self._by_name = loaded
         self._by_sha = archives
         return {"count": len(loaded), "plugins": sorted(loaded.keys())}
+    def ensure_search_dir(self, directory: Path) -> None:
+        """Add a plugin search directory once, ready for a later reload."""
+        target = directory.resolve()
+        if all(path.resolve() != target for path in self._search_dirs):
+            self._search_dirs.append(directory)
+    def is_builtin(self, name: str) -> bool:
+        """Return whether the active plugin is loaded from the frozen builtin root."""
+        loaded = self._by_name.get(name)
+        if loaded is None:
+            return False
+        try:
+            loaded.root_dir.resolve().relative_to(self._builtin_root.resolve())
+        except ValueError:
+            return False
+        return loaded.root_dir.resolve().parent == self._builtin_root.resolve()
     def exists(self, name: str) -> bool:
         return name in self._by_name
     def names(self) -> set[str]:
