@@ -60,7 +60,7 @@ class TurnRunner:
                                             api_key=self._settings.model_api_key, model=model, pinned=True)
         if not self._catalog.allows_local_model(model):
             raise ValueError("unverified local model")
-        return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model)
+        return make_anthropic_stream_fn(base_url=self._settings.model_gateway_url, api_key=self._settings.model_api_key, model=model, timeout=120.0)
     def _turn_stream(self, model: str | None) -> tuple[StreamFn | None, str | None]:
         if self._cloud:
             try:
@@ -175,16 +175,19 @@ class TurnRunner:
             return None, None
         return self._turn_stream(next((str(block["id"]) for block in message.blocks if block.get("kind") == "model"), None))
     async def _run_turn_plan(self, turn_id: str, message, stream_fn: StreamFn, owner: str, attempt: int, plan: TurnCommit) -> tuple[TurnCommit, dict[str, Any], dict[str, Any] | None]:
+        is_daily = message.session_id.startswith("daily:")
         try:
-            if message.session_id.startswith("daily:"):
+            if is_daily:
                 from pivot_app.daily import answer
-                return await asyncio.wait_for(answer(self, message, stream_fn, owner, attempt), 120)
+                from pivot_app.daily_config import daily_mode_of
+                timeout_s = 300 if (not self._cloud and daily_mode_of(message) in ("codex", "agent", "plan")) else 120
+                return await asyncio.wait_for(answer(self, message, stream_fn, owner, attempt), timeout_s)
             if message.task_id and self._is_coordinated(message.task_id):
                 from pivot_app.coordinator import decide
                 return await asyncio.wait_for(decide(self, message, stream_fn, owner, attempt), 120)
             return await asyncio.wait_for(self._execute_message(turn_id, message, stream_fn, owner, attempt), 120)
         except (ModelCallError, TimeoutError, ValueError, LedgerError, RuntimeError) as exc:
-            apply_turn_exception(plan, turn_id, exc, logger)
+            apply_turn_exception(plan, turn_id, exc, logger, daily=is_daily)
         return plan, {}, None
     async def process(self, turn_id: str, *, session_id: str = "user:primary", channel: str = "web") -> TurnPublication | None:
         try:
@@ -317,12 +320,8 @@ class TurnRunner:
         if self._cloud:
             sys_prompt += "\n云端仅提供问答，没有可用的 Worker 或工具。不得声称已派单或已执行。需要实际执行时明确说明尚未启用 Worker。"
         else:
-            from pivot_app.agent_orchestration import online_executor_inventory
-            from pivot_app.executor_catalog import ALL_EXECUTOR_SPECS
-            online_map, _hosts = await asyncio.to_thread(online_executor_inventory, self._ledger)
-            if online_map:
-                ready_desc = "、".join(f"{s.label}({s.id})" for s in ALL_EXECUTOR_SPECS if s.id in online_map)
-                sys_prompt += f"\n当前在线执行 Agent：{ready_desc}。dispatch.executor 为可选字段：用户点名或任务明显匹配时填入对应 id，否则留空由系统按优先级自动选优。"
+            from pivot_app.agent_orchestration import build_runtime_context_block
+            sys_prompt += "\n\n" + await asyncio.to_thread(build_runtime_context_block, self._ledger, self._settings)
         content = load_message_content(self._ledger, self._settings, message, sys_prompt + user_prompt, self._catalog)
         lookup_activity = None
         status = TurnStatusEmitter(self._bus, message.session_id, getattr(message, "channel", "web"), turn_id, responding_label="正在生成回复与调度方案…")

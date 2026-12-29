@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Cpu, Search, X } from 'lucide-react'
 import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
@@ -14,13 +14,15 @@ import {
 } from './modelOptionGroups'
 import './groupedModelSelect.css'
 
-export function ModelBrandIcon({ iconKey, size = 14, fallbackSuperAgent = false }: {
+export function ModelBrandIcon({ iconKey, size = 14, fallbackSuperAgent = false, fallbackCpu = false }: {
   readonly iconKey?: 'claude-code' | 'codex' | 'gemini' | null
   readonly size?: number
   readonly fallbackSuperAgent?: boolean
+  readonly fallbackCpu?: boolean
 }) {
   const Brand = iconKey ? LOBE_MARKS[iconKey] : undefined
   if (Brand) return <span className="gms-brand" style={{ width: size, height: size }} aria-hidden="true"><Brand size={size} aria-hidden="true" /></span>
+  if (fallbackCpu) return <Cpu size={size} strokeWidth={1.8} aria-hidden="true" />
   return fallbackSuperAgent ? <SuperAgentMark size={size} strokeWidth={2} aria-hidden="true" /> : null
 }
 

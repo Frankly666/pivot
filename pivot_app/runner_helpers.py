@@ -66,14 +66,16 @@ def _model_failure_message(reason: str) -> str:
     return f'{action}；原选择未变，未生成模拟回复。错误类型：{category}'
 class ModelCallError(RuntimeError):
     pass
-def apply_turn_exception(plan: TurnCommit, turn_id: str, exc: Exception, logger) -> None:
+def apply_turn_exception(plan: TurnCommit, turn_id: str, exc: Exception, logger, *, daily: bool = False) -> None:
+    daily_timeout_msg = '本轮响应超时，你的对话记录与既有配置均未丢失。请缩小单次命令范围或点击「重试」。'
     if isinstance(exc, ModelCallError):
         stopped = str(exc) == 'turn_stopped'
-        plan.reply, plan.stopped, plan.failed = ('本回合已停止，未派单。' if stopped else _model_failure_message(str(exc))), stopped, not stopped
+        plan.reply = ('本回合已停止，未派单。' if stopped else daily_timeout_msg if (daily and str(exc) in TIMEOUT_ERRORS) else _model_failure_message(str(exc)))
+        plan.stopped, plan.failed = stopped, not stopped
         plan.failure_kind = 'timeout' if str(exc) in TIMEOUT_ERRORS else 'model'
         return
     if isinstance(exc, TimeoutError):
-        plan.failure_kind, plan.reply, plan.failed = 'timeout', _model_failure_message('TimeoutError'), True
+        plan.failure_kind, plan.reply, plan.failed = 'timeout', (daily_timeout_msg if daily else _model_failure_message('TimeoutError')), True
         return
     logger.warning('turn %s failed (%s): %s', turn_id, type(exc).__name__, str(exc)[:200])
     category = str(exc).partition(':')[0].strip()
@@ -86,6 +88,7 @@ def apply_turn_exception(plan: TurnCommit, turn_id: str, exc: Exception, logger)
         'max_rounds_exceeded': '本轮步骤已达上限，已中断保护；你的原有配置和数据未丢失，请拆分目标后重试。',
     }
     plan.reply = (friendly_errors[category] if category in friendly_errors
+                  else daily_timeout_msg if (daily and category in TIMEOUT_ERRORS)
                   else _model_failure_message(category)
                   if isinstance(exc, TextStreamError) or category in TIMEOUT_ERRORS or
                   category == 'IncompleteModelStream' else

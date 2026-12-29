@@ -1099,45 +1099,6 @@
   transform: translate3d(0, 0.5px, 0) scale(0.975);
 }
 
-/* Episode 012 Companion 3x3 Architectural Dot-Matrix Waiting Indicator */
-.craft-dot-matrix-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 2px;
-  color: var(--p2-muted);
-  font-size: 12.5px;
-  line-height: 1.4;
-  animation: craft-msg-in 210ms var(--p2-ease-strong-out);
-}
-.craft-dot-matrix {
-  display: grid;
-  grid-template-columns: repeat(3, 3.5px);
-  gap: 2.5px;
-  flex: none;
-}
-.craft-dot-matrix > i {
-  display: block;
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 999px;
-  background: var(--p2-ink);
-  opacity: 0.22;
-  animation: craft-dot-wave 1.15s var(--p2-ease-in-out) infinite;
-}
-.craft-dot-matrix > i:nth-child(2),
-.craft-dot-matrix > i:nth-child(4) { animation-delay: 110ms; }
-.craft-dot-matrix > i:nth-child(3),
-.craft-dot-matrix > i:nth-child(5),
-.craft-dot-matrix > i:nth-child(7) { animation-delay: 220ms; }
-.craft-dot-matrix > i:nth-child(6),
-.craft-dot-matrix > i:nth-child(8) { animation-delay: 330ms; }
-.craft-dot-matrix > i:nth-child(9) { animation-delay: 440ms; }
-@keyframes craft-dot-wave {
-  0%, 100% { opacity: 0.2; transform: scale(0.84); }
-  45% { opacity: 0.92; transform: scale(1.12); }
-}
-
 /* Episode 015 Trigger-Origin Popover Bloom */
 :root[data-material] .priority-menu {
   corner-shape: superellipse(1.25);

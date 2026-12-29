@@ -37,7 +37,7 @@ export function WorkerModel({ choice, offline }: { choice: WorkerChoice; offline
     options={grouped}
     defaultModel={knownDefault}
     onChange={change}
-    trigger={<><ModelBrandIcon iconKey={rawActive ? modelBrandKey(rawActive) : null} size={14} fallbackSuperAgent /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
+    trigger={<><ModelBrandIcon iconKey={rawActive ? modelBrandKey(rawActive) : null} size={14} fallbackCpu /><span className="worker-scope">{scope}</span><span className="worker-selection">{busy ? '保存中…' : selected}</span></>}
     triggerLabel={`任务执行模型，${scope}${busy ? '保存中…' : selected}`}
     triggerTitle={`Worker 模型 · ${scope}：${selected}，仅用于新建任务`}
     menuLabel="执行模型"

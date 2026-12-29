@@ -1,4 +1,4 @@
-import { CheckCircle2, FileText } from 'lucide-react'
+import { CheckCircle2, FileText, RotateCcw } from 'lucide-react'
 import { isSafeLink } from '../../lib/markdown'
 import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
@@ -109,8 +109,27 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
-function AssistantMessageBody({ text, streaming, hideCopy }: { readonly text: string; readonly streaming: boolean; readonly hideCopy: boolean }) {
-  const smoothed = useSmoothStream(text, streaming)
+function formatWorkedMeta(seconds?: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return ''
+  if (seconds < 60) return `已工作 ${seconds} 秒`
+  const mins = Math.floor(seconds / 60)
+  const rem = seconds % 60
+  return rem ? `已工作 ${mins} 分 ${rem} 秒` : `已工作 ${mins} 分钟`
+}
+
+function AssistantMessageBody({
+  text, streaming, reveal, hideCopy, workedSeconds, onRegenerate,
+}: {
+  readonly text: string
+  readonly streaming: boolean
+  readonly reveal: boolean
+  readonly hideCopy: boolean
+  readonly workedSeconds?: number | null
+  readonly onRegenerate?: () => void
+}) {
+  const smoothed = useSmoothStream(text, streaming || reveal)
+  const meta = !streaming && !smoothed.streaming ? formatWorkedMeta(workedSeconds) : ''
+  const showBar = !streaming && !hideCopy && text.trim().length > 0
   return (
     <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
       <div className="native-chat-markdown text-sm break-words">
@@ -123,21 +142,36 @@ function AssistantMessageBody({ text, streaming, hideCopy }: { readonly text: st
           <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>
         )}
       </div>
-      {!streaming && !hideCopy && text.trim() && <CopyButton className="orca-message__copy" text={text} label="复制回答" copiedLabel="已复制回答" />}
+      {showBar && (
+        <div className="orca-msg-actions">
+          <CopyButton className="orca-message__copy" text={text} label="复制回答" copiedLabel="已复制回答" />
+          {onRegenerate && (
+            <button type="button" className="orca-msg-action" onClick={onRegenerate} aria-label="重新生成" title="重新生成">
+              <RotateCcw size={12} aria-hidden />
+              <span>重新生成</span>
+            </button>
+          )}
+          {meta && <span className="orca-msg-actions__meta">{meta}</span>}
+        </div>
+      )}
       {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
     </div>
   )
 }
 
 export function OrcaMessageRow({
-  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, hideCopy = false,
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, reveal = false, hideCopy = false, workedSeconds, onRegenerate, onReedit,
 }: {
   readonly message: OrcaChatMessage
   readonly conclusion?: 'delivered' | 'reply'
   readonly artifactCount?: number
   readonly onOpenDeliverables?: () => void
   readonly streaming?: boolean
+  readonly reveal?: boolean
   readonly hideCopy?: boolean
+  readonly workedSeconds?: number | null
+  readonly onRegenerate?: () => void
+  readonly onReedit?: (text: string) => void
 }) {
   const event = message.event
   if (event) {
@@ -191,7 +225,7 @@ export function OrcaMessageRow({
   }
   if (message.role === 'user') {
     return (
-      <PromptBubble id={message.id} titles={message.attachmentTitles} body={
+      <PromptBubble id={message.id} rawText={message.text} onReedit={onReedit} titles={message.attachmentTitles} body={
         <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       }>
         {message.retryCount
@@ -232,5 +266,5 @@ export function OrcaMessageRow({
       </article>
     )
   }
-  return <AssistantMessageBody text={message.text} streaming={streaming} hideCopy={hideCopy} />
+  return <AssistantMessageBody text={message.text} streaming={streaming} reveal={reveal} hideCopy={hideCopy} workedSeconds={workedSeconds} onRegenerate={onRegenerate} />
 }

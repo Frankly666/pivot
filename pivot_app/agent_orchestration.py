@@ -349,87 +349,48 @@ def _build_agent_profile(
         next_effort = effort if effort in ("low", "medium", "high") else "low"
         next_concurrent = max(1, int(cur.get("max_concurrent") or 1))
     updated = {
-        "model": next_model,
-        "fallback_model": next_fallback,
-        "allowed_access": next_access,
-        "max_concurrent": next_concurrent,
-        "timeout_s": int(cur.get("timeout_s") or 900),
-        "effort": next_effort,
-        "heartbeat_interval_s": int(cur.get("heartbeat_interval_s") or 5),
-        "enabled": detected,
-        "updated_at": now_iso,
+        "model": next_model, "fallback_model": next_fallback, "allowed_access": next_access,
+        "max_concurrent": next_concurrent, "timeout_s": int(cur.get("timeout_s") or 900),
+        "effort": next_effort, "heartbeat_interval_s": int(cur.get("heartbeat_interval_s") or 5),
+        "enabled": detected, "updated_at": now_iso,
     }
-    changed = (
-        old_model != next_model
-        or old_fallback != next_fallback
-        or bool(cur.get("enabled")) != detected
-        or prev_access != next_access
-    )
+    changed = (old_model != next_model or old_fallback != next_fallback or bool(cur.get("enabled")) != detected or prev_access != next_access)
     return detected, updated, changed
 
 
 def _finalize_auto_configure(
-    ledger: Ledger,
-    main_model: str | None,
-    verified_models: list[str],
-    healed_count: int,
-    ready_agents: list[dict[str, Any]],
-    unavailable_agents: list[dict[str, Any]],
-    online_hosts: list[str],
+    ledger: Ledger, main_model: str | None, verified_models: list[str], healed_count: int,
+    ready_agents: list[dict[str, Any]], unavailable_agents: list[dict[str, Any]], online_hosts: list[dict[str, Any]],
 ) -> dict[str, Any]:
     routing = read_routing_policy(ledger)
     if not ledger.get_setting(ROUTING_NS, ROUTING_KEY):
         routing = save_routing_policy(ledger, default_executor=routing["default_executor"], priority=routing["priority"])
     ready_names = " / ".join(item["label"] for item in ready_agents) or "无"
-    summary = (
-        f"已完成一键自动配齐：主脑 {main_model or '未变更'}，"
-        f"共 {len(ready_agents)} 个 Agent 就绪（{ready_names}），"
-        f"{len(online_hosts)} 台主机在线，已优化 {healed_count} 项配置。"
-    )
+    summary = f"已完成一键自动配齐：主脑 {main_model or '未变更'}，共 {len(ready_agents)} 个 Agent 就绪（{ready_names}），{len(online_hosts)} 台主机在线，已优化 {healed_count} 项配置。"
     return {
-        "ok": True,
-        "main_model": main_model,
-        "verified_model_count": len(verified_models),
-        "healed_count": healed_count,
-        "ready_agents": ready_agents,
-        "unavailable_agents": unavailable_agents,
-        "online_hosts": [h["name"] for h in online_hosts],
-        "routing": routing,
-        "summary": summary,
+        "ok": True, "main_model": main_model, "verified_model_count": len(verified_models),
+        "healed_count": healed_count, "ready_agents": ready_agents, "unavailable_agents": unavailable_agents,
+        "online_hosts": [h["name"] for h in online_hosts], "routing": routing, "summary": summary,
     }
 
 
 def auto_configure_environment(
-    ledger: Ledger,
-    settings: Any,
-    catalog: Any,
-    *,
-    include_worktree: bool = True,
-    prefer_flash_main: bool = True,
-    which: Callable[[str], str | None] = shutil.which,
+    ledger: Ledger, settings: Any, catalog: Any, *,
+    include_worktree: bool = True, prefer_flash_main: bool = True, which: Callable[[str], str | None] = shutil.which,
 ) -> dict[str, Any]:
     if catalog is not None:
-        try:
-            catalog.refresh()
-        except Exception as exc:
-            logging.getLogger(__name__).warning("catalog refresh failed during auto-configure: %s", exc)
-    verified_models = (
-        [m.id for m in catalog.current.models]
-        if catalog is not None and catalog.current.state == "verified"
-        else []
-    )
+        try: catalog.refresh()
+        except Exception as exc: logging.getLogger(__name__).warning("catalog refresh failed during auto-configure: %s", exc)
+    verified_models = [m.id for m in catalog.current.models] if catalog is not None and catalog.current.state == "verified" else []
     online_map, online_hosts = online_executor_inventory(ledger)
     profiles = _load_profiles(ledger)
     main_model, healed_count = _pick_auto_main_model(ledger, settings, catalog, verified_models, prefer_flash_main)
-    ready_agents: list[dict[str, Any]] = []
-    unavailable_agents: list[dict[str, Any]] = []
-    now_iso = utcnow().isoformat()
+    ready_agents, unavailable_agents, now_iso = [], [], utcnow().isoformat()
     for spec in ALL_EXECUTOR_SPECS:
         cur = profiles.get(spec.id) or onboarding.default_profile()
         online_info = online_map.get(spec.id)
         detected, updated, changed = _build_agent_profile(
-            spec, cur, verified_models, online_info,
-            include_worktree=include_worktree, now_iso=now_iso, which=which,
+            spec, cur, verified_models, online_info, include_worktree=include_worktree, now_iso=now_iso, which=which,
         )
         healed_count += int(changed)
         ledger.upsert_setting("executor", spec.id, updated)
@@ -437,11 +398,36 @@ def auto_configure_environment(
             ready_agents.append({
                 "id": spec.id, "label": spec.label, "model": updated["model"],
                 "fallback_model": updated["fallback_model"], "allowed_access": updated["allowed_access"],
-                "online_version": online_info["version"] if online_info else None,
-                "hosts": online_info["hosts"] if online_info else [],
+                "online_version": online_info["version"] if online_info else None, "hosts": online_info["hosts"] if online_info else [],
             })
         else:
             unavailable_agents.append({"id": spec.id, "label": spec.label, "reason": "not_installed"})
-    return _finalize_auto_configure(
-        ledger, main_model, verified_models, healed_count, ready_agents, unavailable_agents, online_hosts
-    )
+    return _finalize_auto_configure(ledger, main_model, verified_models, healed_count, ready_agents, unavailable_agents, online_hosts)
+
+
+def build_runtime_context_block(ledger: Ledger, settings: Any) -> str:
+    """Live host, official executor, model, and routing snapshot injected into Super Agent."""
+    main_model = selected_model(ledger, settings) or "未配置"
+    online_map, hosts = online_executor_inventory(ledger)
+    profiles, routing = _load_profiles(ledger), read_routing_policy(ledger)
+    host_lines = [f"{h['name']}（{'仅只读' if h['readonly_only'] else '可读写 worktree'}）" for h in hosts] or ["暂无在线执行机"]
+    ready_lines, offline_names = [], []
+    for spec in ALL_EXECUTOR_SPECS:
+        info = online_map.get(spec.id)
+        if not info: offline_names.append(spec.label); continue
+        prof = profiles.get(spec.id) or onboarding.default_profile()
+        enabled_txt = "已启用" if prof.get("enabled", True) else "已停用"
+        access_txt = "可读写" if "worktree" in prof.get("allowed_access", ["readonly"]) else "只读"
+        ready_lines.append(f"- {spec.label} ({spec.id}) · 版本 {info['version']} · 模型 {prof.get('model') or '默认'} · 权限 {access_txt} · {enabled_txt}")
+    default_exec = routing.get("default_executor")
+    prio = " > ".join(_SPEC_BY_ID[cid].label for cid in routing["priority"] if cid in online_map) or "暂无在线"
+    routing_txt = (f"优先使用 {_SPEC_BY_ID[default_exec].label} ({default_exec})" if default_exec in _SPEC_BY_ID else default_exec) if default_exec else f"自动按优先级选优（{prio}）"
+    return "\n".join([
+        "## 当前运行环境（实况）", f"- 主脑模型：{main_model}",
+        f"- 在线执行机（Worker 主机）：{'、'.join(host_lines)}",
+        "- 已就绪官方执行 Agent（Executor）：", *(ready_lines or ["- 暂无在线官方 Agent"]),
+        f"- 未安装/离线 Agent：{'、'.join(offline_names) or '无'}",
+        f"- 默认调度策略：{routing_txt}",
+        "注意：「能力目录」列的是任务插件模板，而真正可执行的 Worker 主机与官方 Agent 以上方实况为准。被问到「有哪些 worker / agent / 模型 / 环境」时必须严格基于本节实况回答，切勿把插件模板说成 Agent。",
+        "派单时 `dispatch.executor` 为可选字段：用户点名或任务明显匹配时填入对应 id，否则留空由系统自动调度。",
+    ])

@@ -2,8 +2,11 @@ import type { PromptPreview } from './PromptBubble'
 import { getMotionPreference, getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
 import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { type WorkItemDto } from '../../contracts/api'
-import { ArrowDown, ChevronRight, ListChecks, X } from 'lucide-react'
+import { ArrowDown, Bot, ChevronRight, FileSearch, ListChecks, ListTodo, Terminal, X } from 'lucide-react'
 import { SuperAgentMark } from '../../ui/PivotBrandMarks'
+import { AgentCurveLoader } from '../../ui/AgentCurveLoader'
+import { ChatTurnNav, type ChatTurnNavSource } from '../../ui/ChatTurnNav'
+import { shortModelId } from './composerModels'
 import { cn } from '@/lib/class-names'
 import { translate, i18n } from '@/i18n/orca-i18n-pivot'
 import { components } from '@/i18n/locales/zh.json'
@@ -80,6 +83,26 @@ export interface OrcaChatViewProps {
   readonly artifactCount?: number
   readonly turnStatus?: TurnStatusView
   readonly onOpenDeliverables?: () => void
+  readonly readyAgentCount?: number
+  readonly mainModel?: string
+  readonly onOpenExecutors?: () => void
+  readonly onReeditDraft?: (text: string) => void
+  readonly onRegenerateTurn?: (promptText: string) => void
+}
+
+const GLOBAL_STARTERS = [
+  { icon: Bot, title: '查看在线 Agent 与模型', desc: '核对本机主机、可用 CLI 与默认策略', text: '我现在的执行机和可用 Agent 有哪些？分别配了什么模型和权限？' },
+  { icon: ListTodo, title: '梳理当前看板进度', desc: '汇总进行中、待审批与下一步优先项', text: '帮我查看当前看板上的任务进度和待处理事项，并给出优先级建议。' },
+  { icon: FileSearch, title: '派发只读调研任务', desc: '让后台 Agent 查阅资料并产出报告', seed: '帮我调研：' },
+  { icon: Terminal, title: '派发代码修改任务', desc: '在隔离 worktree 中改代码并跑测试', seed: '帮我修改代码：' },
+] as const
+
+function cssEscapeId(id: string): string {
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id
+}
+const selectChatRow = (id: string) => `[data-chat-row-id="${cssEscapeId(id)}"]`
+function stripPreview(raw: string): string {
+  return raw.replace(/```[\s\S]*?```/g, '[代码块]').replace(/`([^`]+)`/g, '$1').replace(/^[#>*\-\d.]+\s+/gm, '').replace(/[*_~]+/g, '').replace(/\s+/g, ' ').trim()
 }
 
 type TranscriptItem =
@@ -171,6 +194,7 @@ export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
   taskId, taskState, artifactCount = 0, turnStatus, onOpenDeliverables,
+  readyAgentCount, mainModel, onOpenExecutors, onReeditDraft, onRegenerateTurn,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
@@ -184,6 +208,16 @@ export function OrcaChatView({
   const chipStack = useRef<HTMLDivElement>(null)
   const rosterRoot = useRef<HTMLDivElement>(null)
   const [showJump, setShowJump] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  const initialMsgScope = useRef(memoryKey)
+  const initialMsgIds = useRef<Set<string> | null>(null)
+  if (initialMsgScope.current !== memoryKey) {
+    initialMsgScope.current = memoryKey
+    initialMsgIds.current = null
+  }
+  if (initialMsgIds.current === null) {
+    initialMsgIds.current = new Set(messages.map((m) => m.id))
+  }
   const followRef = useRef(true)
   const jumpingRef = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -220,6 +254,8 @@ export function OrcaChatView({
   const onScroll = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller || !scroller.clientHeight) return
+    const isScrolled = scroller.scrollTop > 8
+    setScrolled((prev) => (prev === isScrolled ? prev : isScrolled))
     const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
     if (jumpingRef.current && distance > 2) return
     jumpingRef.current = false
@@ -321,6 +357,26 @@ export function OrcaChatView({
   // `NativeChatTranscriptRow.tsx:177-188` draws the separate `-mb-2` row join
   // for `continuesTurn` when `endsBlock`, the response's actions in a settled
   // turn and the "New" line do not keep the whole gap.
+  const turnWorkedMap = useMemo(() => new Map(timings.map((t) => [t.turnId, t.workedSeconds])), [timings])
+  const turnPromptMap = useMemo(() => {
+    const map = new Map<string, string>()
+    let lastPrompt = ''
+    for (const row of rows) {
+      if (row.kind === 'message' && row.message.role === 'user') {
+        lastPrompt = row.message.text
+        if (row.turnKey) map.set(row.turnKey, lastPrompt)
+      } else if (row.kind === 'message' && row.message.role === 'assistant' && row.turnKey && !map.has(row.turnKey) && lastPrompt) {
+        map.set(row.turnKey, lastPrompt)
+      }
+    }
+    return map
+  }, [rows])
+  const latestAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'assistant') return messages[i].id
+    }
+    return null
+  }, [messages])
   const content: React.ReactNode[] = []
   for (const item of history.shown) {
     if (item.kind === 'activity') {
@@ -360,7 +416,6 @@ export function OrcaChatView({
     const failed = row.kind === 'message' && ['aborted', 'failed'].includes(row.message.delivery ?? '')
     const recordedTurn = !taskState && turnStatus && turnKey ? turnStatus.get(turnKey) : null
     const hasRecordedSteps = Boolean(recordedTurn && (recordedTurn.steps.length > 0 || recordedTurn.thinking))
-    const showSettledClock = status && status.workedSeconds !== null && (status.workedSeconds > 0 || slot.turnFolds)
     const isTaskConclusion = Boolean(taskState && row.kind === 'message' && conclusionIds.has(row.id))
     const statusRow = status && (!failed || slot.turnFolds) ? (
       status.workedSeconds === null ? (
@@ -368,20 +423,21 @@ export function OrcaChatView({
           startedAt={status.startedAt} disconnected={composer?.connected === false}
           fallbackLabel={taskState ? '正在汇总任务回执…' : '正在分析请求…'} />
       ) : taskState ? (
-        // Task cards keep conclusion cards clean instead of putting "用时不到 1 秒" right above the answer.
         slot.turnFolds && turnKey ? (
           <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
             expanded={expandedTurns.has(turnKey)} onToggle={() => toggleTurn(turnKey)} joinsBelow />
         ) : null
       ) : hasRecordedSteps ? (
         <LiveTurnStatus view={turnStatus} turnId={turnKey} />
-      ) : showSettledClock ? (
+      ) : slot.turnFolds && turnKey ? (
         <OrcaWorkingStatus disconnected={composer?.connected === false} startedAt={status.startedAt} workedSeconds={status.workedSeconds}
-          expanded={turnKey ? expandedTurns.has(turnKey) : undefined}
-          onToggle={slot.turnFolds && turnKey ? () => toggleTurn(turnKey) : undefined}
-          joinsBelow />
+          expanded={expandedTurns.has(turnKey)} onToggle={() => toggleTurn(turnKey)} joinsBelow />
       ) : null
     ) : null
+    const isAssistantMsg = row.kind === 'message' && row.message.role === 'assistant' && !row.message.event
+    const promptText = isAssistantMsg && turnKey ? turnPromptMap.get(turnKey) : undefined
+    const settledWorked = isAssistantMsg && !hasRecordedSteps && !slot.turnFolds && turnKey ? turnWorkedMap.get(turnKey) : undefined
+    const isFreshArrival = Boolean(isAssistantMsg && row.id === latestAssistantId && initialMsgIds.current && !initialMsgIds.current.has(row.id))
     const rowNode = row.kind === 'run'
       ? <OrcaToolRun calls={row.calls} disclosure={useDisclosure(`run:${row.id}`, false)} />
       : row.kind === 'roster'
@@ -390,6 +446,10 @@ export function OrcaChatView({
         : row.message.role === 'reasoning'
           ? <OrcaReasoningRow message={row.message} disclosure={useDisclosure(`reasoning:${row.id}`, false)} />
           : <OrcaMessageRow message={row.message}
+              reveal={isFreshArrival}
+              workedSeconds={settledWorked}
+              onReedit={onReeditDraft}
+              onRegenerate={onRegenerateTurn && promptText && !working ? () => onRegenerateTurn(promptText) : undefined}
               conclusion={isTaskConclusion ? (taskState === 'done' ? 'delivered' : 'reply') : undefined}
               artifactCount={isTaskConclusion ? artifactCount : 0}
               onOpenDeliverables={isTaskConclusion ? onOpenDeliverables : undefined} />
@@ -407,26 +467,41 @@ export function OrcaChatView({
     )
   }
 
-  const turnTicks = useMemo<readonly ScrollRailTick[]>(() => {
-    const prompts = history.shown.filter((item): item is Extract<TranscriptItem, { kind: 'row' }> =>
-      item.kind === 'row' && item.slot.row.kind === 'message' && item.slot.row.message.role === 'user')
-    if (prompts.length < 2) return EMPTY_TICKS
-    return prompts.map((item) => {
-      const msg = item.slot.row.kind === 'message' ? item.slot.row.message : null
-      const id = item.slot.row.id
-      const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id
-      return {
-        id,
-        getElement: () => scrollRef.current?.querySelector<HTMLElement>(`[data-chat-row-id="${esc}"]`) ?? null,
-        kind: 'turn' as const,
-        label: msg?.text.replace(/\s+/g, ' ').trim().slice(0, 48) || '提问',
-        onJump: () => {
-          const el = scrollRef.current?.querySelector<HTMLElement>(`[data-chat-row-id="${esc}"]`)
-          el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        },
+  const navSources = useMemo<readonly ChatTurnNavSource[]>(() => {
+    const out: ChatTurnNavSource[] = []
+    for (let i = 0; i < history.shown.length; i += 1) {
+      const item = history.shown[i]
+      if (item.kind !== 'row' || item.slot.row.kind !== 'message' || item.slot.row.message.role !== 'user') continue
+      const msg = item.slot.row.message
+      let reply = ''
+      for (let j = i + 1; j < history.shown.length; j += 1) {
+        const next = history.shown[j]
+        if (next.kind === 'row' && next.slot.row.kind === 'message') {
+          if (next.slot.row.message.role === 'user') break
+          if (next.slot.row.message.role === 'assistant' && next.slot.row.message.text.trim()) {
+            reply = stripPreview(next.slot.row.message.text)
+            break
+          }
+        }
       }
-    })
+      const d = Number.isFinite(msg.timestamp) ? new Date(msg.timestamp) : null
+      const clock = d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''
+      out.push({ id: item.slot.row.id, question: stripPreview(msg.text) || '提问', preview: reply || '等待回复…', timeLabel: clock })
+    }
+    return out
   }, [history.shown])
+  const turnTicks = useMemo<readonly ScrollRailTick[]>(() => {
+    if (navSources.length < 2) return EMPTY_TICKS
+    return navSources.map((src) => ({
+      id: src.id,
+      getElement: () => scrollRef.current?.querySelector<HTMLElement>(selectChatRow(src.id)) ?? null,
+      kind: 'turn' as const,
+      label: src.question.slice(0, 48),
+      onJump: () => {
+        scrollRef.current?.querySelector<HTMLElement>(selectChatRow(src.id))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      },
+    }))
+  }, [navSources])
   const sheetRow = sortedRows.find(row => row.id === sheetId)
   const sheetShown = !!sheetRow
   const closeWorker = useCallback(() => {
@@ -457,7 +532,23 @@ export function OrcaChatView({
                 <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
                   {!content.length && !outbox?.length && composer?.scope === 'global' &&
                     <div className="pivot-welcome"><SuperAgentMark size={22} strokeWidth={2.05} className="pivot-welcome__icon" /><h2>想完成什么？</h2>
-                      <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p></div>}
+                      <p>直接提问，或交代一项任务。需要后台执行时，可以在看板跟进进度和结果。</p>
+                      <div className="pivot-welcome__grid" role="group" aria-label="快捷开始">
+                        {GLOBAL_STARTERS.map((item) => {
+                          const Icon = item.icon
+                          return (
+                            <button key={item.title} type="button" className="pivot-welcome__card" disabled={working}
+                              onClick={() => {
+                                if ('text' in item && composer?.connected !== false) void onSend(item.text)
+                                else if ('seed' in item) onReeditDraft?.(item.seed)
+                              }}>
+                              <span className="pivot-welcome__card-icon" aria-hidden="true"><Icon size={15} strokeWidth={1.75} /></span>
+                              <span className="pivot-welcome__card-copy"><strong>{item.title}</strong><small>{item.desc}</small></span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>}
                   <EarlierRows history={history} noun="记录" onOlder={() => {
                     jumpingRef.current = false
                     followRef.current = false
@@ -472,11 +563,9 @@ export function OrcaChatView({
                   )}
                   {workActivity}
                   {working && !liveWorkerMessages.length && (
-                    <div className="craft-dot-matrix-row" role="status" aria-label="正在思考回复">
-                      <span className="craft-dot-matrix" aria-hidden="true">
-                        <i /><i /><i /><i /><i /><i /><i /><i /><i />
-                      </span>
-                      <span className="craft-dot-matrix__label">Super Agent 思考中…</span>
+                    <div className="orca-live-thinking" role="status" aria-label="正在思考回复">
+                      <AgentCurveLoader state="thinking" size={17} />
+                      <span>Super Agent 思考中…</span>
                     </div>
                   )}
                   {resultAction}
@@ -484,12 +573,15 @@ export function OrcaChatView({
                 </div>
               </div>
             </div>
+            {navSources.length >= 2 && (
+              <ChatTurnNav turns={navSources} scrollRef={scrollRef} itemSelector={selectChatRow} variant="stage" dataAttr="chat" ariaLabel="对话快速导航" />
+            )}
             <OverlayScrollbar scrollRef={scrollRef} ticks={turnTicks} />
             {/* NativeChatJumpToLatest.tsx */}
             <button type="button" aria-label={translate('components.native-chat.jumpToLatest', 'Jump to latest')}
               data-shown={showJump} data-native-chat-jump-latest="" inert={!showJump}
               onMouseDown={(event) => event.preventDefault()} onClick={jump}
-              className="orca-jump-latest absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/80 text-popover-foreground shadow-sm backdrop-blur-md transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
+              className="orca-jump-latest absolute bottom-[max(calc(var(--spacing)*3),var(--native-chat-worker-jump-lift,0px))] left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-chat-composer-border bg-popover/90 text-popover-foreground shadow-sm transition-[opacity,translate,background-color] duration-150 ease-out hover:bg-popover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none data-[shown=false]:pointer-events-none data-[shown=false]:translate-y-1 data-[shown=false]:opacity-0">
               <ArrowDown aria-hidden="true" size={16} />
             </button>
           </div>
@@ -541,12 +633,22 @@ export function OrcaChatView({
       {/* The pane's own close control belongs to the host drawer, not Orca's
           Surface: A1 requires the root's first layer to be the transcript. */}
       {onClose ? (
-        <header className="orca-global-bar" inert={sheetShown}>
+        <header className="orca-global-bar" data-scrolled={scrolled ? 'true' : undefined} inert={sheetShown}>
           <span className="orca-global-title"><span className="orca-global-badge" aria-hidden="true"><SuperAgentMark size={15} strokeWidth={2.2} /></span><strong>Super Agent</strong><span>{title}</span></span>
-          <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
-            data-guide="close-dispatch" className="orca-global-close">
-            <X aria-hidden="true" size={15} strokeWidth={1.7} />
-          </button>
+          <span className="orca-global-actions">
+            {(readyAgentCount !== undefined || mainModel) && (
+              <button type="button" className="orca-global-pill" data-ok={readyAgentCount && readyAgentCount > 0 ? 'true' : undefined}
+                title={mainModel ? `主脑模型：${mainModel}` : '打开执行器与模型设置'}
+                onClick={() => onOpenExecutors?.()}>
+                <i className="orca-global-pill__dot" aria-hidden="true" />
+                <span>{readyAgentCount !== undefined && readyAgentCount > 0 ? `${readyAgentCount} 个 Agent 就绪` : (mainModel ? shortModelId(mainModel) : '查看环境')}</span>
+              </button>
+            )}
+            <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
+              data-guide="close-dispatch" className="orca-global-close">
+              <X aria-hidden="true" size={15} strokeWidth={1.7} />
+            </button>
+          </span>
         </header>
       ) : null}
     </div>

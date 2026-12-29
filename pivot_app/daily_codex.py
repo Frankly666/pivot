@@ -24,12 +24,12 @@ _BLOCKED_CMD_RE = re.compile(
     r"(rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(\s|$|\*)|\bmkfs\b|\b(shutdown|reboot|halt|poweroff)\b"
     r"|dd\s+.*of=/dev/|:\(\)\s*\{|(owner|console|gateway|postgres)\.key"
     r"|/srv/pivot-prod/state|pivot2-agent/env|enrollment\.json|worker\.toml)", re.IGNORECASE)
-_MODEL_OUT_LIMIT, _BLOCK_OUT_LIMIT = 12_000, 4_000
+_MODEL_OUT_LIMIT, _BLOCK_OUT_LIMIT, CODEX_SOFT_BUDGET_S = 12_000, 4_000, 180.0
 
 
 class RunCommandInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    command: str = Field(min_length=1, max_length=2000); cwd: str = Field(default="", max_length=500); timeout_s: int = Field(default=30, ge=1, le=120)
+    command: str = Field(min_length=1, max_length=2000); cwd: str = Field(default="", max_length=500); timeout_s: int = Field(default=25, ge=1, le=90)
 class ReadFileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=500); start_line: int = Field(default=1, ge=1); end_line: int = Field(default=200, ge=1, le=1000)
@@ -369,8 +369,8 @@ def _codex_system(workspace: Path) -> str:
         "规则：\n"
         "1. 始终使用自然简体中文回复与说明，严禁输出英文开场白（如 I'll inspect...）。\n"
         "2. 当用户要求「一键检查并配置环境」或批量修复 Agent 时，直接调用 1 次 auto_configure_pivot 即可自动完成并立即生效，再用简明中文汇报结果，切勿生成多张碎配置卡片！仅在用户明确提出单项微调时才用 propose_config_change。\n"
-        "3. 调用 propose_config_change 返回 queued: true 后，变更不会立即生效（需用户点击卡片确认），此时必须立即用中文总结建议并结束本轮，切勿再次检查或重复提议。\n"
-        "4. 先查看真实结果再汇报；不要编造输出或声称未执行的操作已完成。"
+        "3. 检查未安装的 CLI（如 pi/cursor/opencode/goose）时，仅运行 1 条快速诊断命令（timeout_s=15，如 command -v ... && node -v && npm -v）配合 inspect_pivot_config，直接给出诊断与安装命令；除非用户明确要求立即安装，否则勿盲跑可能阻塞的全局 npm/curl 安装（若明确要求安装，先确认写权限并使用 --fetch-timeout=15000 --no-audit --no-fund）。\n"
+        "4. propose_config_change 返回 queued: true 后须立即用中文总结并结束本轮，切勿重复提议；先查看真实结果再汇报，不要编造输出。"
     )
 
 
@@ -406,43 +406,38 @@ async def _finalize_codex_reply(stream: Any, system: str, runs: list[dict[str, A
 
 async def answer_codex(runner: Any, message: Any, stream: Any, owner: str, attempt: int):
     started_at = time.monotonic()
-    ctx = {
-        "ledger": runner._ledger, "settings": runner._settings, "catalog": runner._catalog,
-        "plugins": runner._plugins, "bus": runner._bus, "local_worker": getattr(runner, "_local_worker", None),
-    }
+    ctx = {"ledger": runner._ledger, "settings": runner._settings, "catalog": runner._catalog,
+           "plugins": runner._plugins, "bus": runner._bus, "local_worker": getattr(runner, "_local_worker", None)}
     workspace = resolve_workspace(runner._settings)
     system = _codex_system(workspace)
     runs, traces, proposals, audit = [], [], [], []
     cancel = runner._aborts.setdefault(message.turn_id, asyncio.Event())
     live = _DailyLiveEmitter(runner._bus, message.session_id, message.turn_id, "codex", label_fn=_codex_label)
     live.publish("connecting", "正在连接模型并分析需求…", force=True)
-    parts, usage, overflow = [], {}, False
-    async for ev in run_turn(system, _codex_transcript(ctx, message),
-                             _codex_tools(ctx, workspace, cancel, runs, traces, proposals),
-                             stream, cancel_event=cancel, max_rounds=14, max_tool_batch=24, on_live=live.on_live):
-        if ev.kind == "text_delta" and ev.text:
-            parts.append(ev.text)
-        elif ev.kind == "tool_start":
-            parts.clear()
-            audit.append({"name": ev.tool_name})
-            live.tool_start(ev)
-        elif ev.kind == "tool_end":
-            live.tool_end(ev)
-        elif ev.kind == "thinking_duration" and ev.thinking_duration_ms is not None:
-            live.duration_ms = ev.thinking_duration_ms
-        elif ev.kind == "turn_end":
-            usage, parts = ev.usage, parts or ([ev.text] if ev.text else [])
-        elif ev.kind == "error":
-            if cancel.is_set() or ev.error == "aborted":
-                return TurnCommit(message.turn_id, owner, attempt, "本回合已停止。", stopped=True), usage, None
-            if ev.error in {"max_rounds_exceeded", "tool_batch_limit"}:
-                overflow = True
-                break
-            raise RuntimeError(ev.error)
+    parts, usage, overflow, stopped = [], {}, False, False
+    try:
+        async for ev in run_turn(system, _codex_transcript(ctx, message),
+                                 _codex_tools(ctx, workspace, cancel, runs, traces, proposals),
+                                 stream, cancel_event=cancel, max_rounds=14, max_tool_batch=24, on_live=live.on_live):
+            if time.monotonic() - started_at >= CODEX_SOFT_BUDGET_S and (runs or traces or proposals):
+                overflow = True; break
+            if ev.kind == "text_delta" and ev.text: parts.append(ev.text)
+            elif ev.kind == "tool_start": parts.clear(); audit.append({"name": ev.tool_name}); live.tool_start(ev)
+            elif ev.kind == "tool_end": live.tool_end(ev)
+            elif ev.kind == "thinking_duration" and ev.thinking_duration_ms is not None: live.duration_ms = ev.thinking_duration_ms
+            elif ev.kind == "turn_end": usage, parts = ev.usage, parts or ([ev.text] if ev.text else [])
+            elif ev.kind == "error":
+                if cancel.is_set() or ev.error == "aborted": stopped = True; break
+                if ev.error in {"max_rounds_exceeded", "tool_batch_limit"} or (ev.error in {"APITimeoutError", "TimeoutError"} and (runs or traces or proposals)):
+                    overflow = True; break
+                raise RuntimeError(ev.error)
+    except TimeoutError:
+        if not (runs or traces or proposals): raise
+        overflow = True
+    if stopped: return TurnCommit(message.turn_id, owner, attempt, "本回合已停止。", stopped=True), usage, None
     live.flush_text()
     reply = (await _finalize_codex_reply(stream, system, runs, traces, proposals)) if overflow else (
-        "".join(parts).strip() or ("已生成配置变更卡，请核对后点击「应用变更」。" if proposals else "已完成操作，详情见上方记录。" if runs else "已完成检查。")
-    )
+        "".join(parts).strip() or ("已生成配置变更卡，请核对后点击「应用变更」。" if proposals else "已完成操作，详情见上方记录。" if runs else "已完成检查。"))
     meta = [{"kind": "turn_meta", "worked_seconds": max(0, int(time.monotonic() - started_at))}]
     blocks = _fit_daily_blocks(meta + ([{"kind": "tool_runs", "items": runs}] if runs else []) + ([{"kind": "config_trace", "items": traces}] if traces else []) + proposals)
     reasoning = {"kind": "reasoning", "text": "".join(live.thinking), "duration_ms": live.duration_ms} if live.thinking else None

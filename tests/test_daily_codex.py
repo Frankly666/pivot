@@ -286,3 +286,40 @@ def test_codex_commits_env_block_source_code_and_large_outputs_with_redaction(da
         assert "[REDACTED]" in env_run["output"]
         read_run = next(r for r in runs if r.get("kind") == "read_file")
         assert read_run["ok"] is True
+
+
+def test_codex_timeout_preserves_partial_tool_runs_and_daily_copy(database, tmp_path):
+    import logging
+    from pivot_app.runner_helpers import apply_turn_exception
+    from pivot_ledger.turn_commit import TurnCommit
+
+    plan = TurnCommit("trn_t", "own", 1, "")
+    apply_turn_exception(plan, "trn_t", TimeoutError(), logging.getLogger("test"), daily=True)
+    assert plan.failed and plan.failure_kind == "timeout"
+    assert "未丢失" in plan.reply and "本回合未创建任务" not in plan.reply
+
+    base = _settings(database, tmp_path)
+    cfg = replace(base, root_dir=tmp_path, plugin_paths=(base.root_dir / "plugins",))
+    thread = f"{API}/daily/{uuid.uuid4()}"
+    step = 0
+
+    async def timeout_after_tool(_system, _messages, _tools):
+        nonlocal step
+        step += 1
+        if step == 1:
+            yield StreamEvent(kind="tool_use", tool_call_id="c1", tool_name="run_command", tool_input={"command": "echo partial-ok"})
+            yield StreamEvent(kind="message_end", stop_reason="tool_use")
+        elif step == 2:
+            yield StreamEvent(kind="error", error="APITimeoutError")
+        else:
+            yield StreamEvent(kind="text_delta", text="已保留诊断结果：partial-ok。")
+            yield StreamEvent(kind="message_end", stop_reason="end_turn")
+
+    with TestClient(create_app(cfg, stream_fn=timeout_after_tool)) as client:
+        res = client.post(thread, json={"client_message_id": str(uuid.uuid4()), "text": "检查并配置 pi", "mode": "codex"})
+        assert res.status_code == 200
+        rows = _wait_done(client, thread)
+        assistant = rows[-1]
+        assert assistant["status"] == "done" and "partial-ok" in assistant["text"]
+        runs = next(b for b in assistant["blocks"] if b.get("kind") == "tool_runs")["items"]
+        assert runs[0]["ok"] is True and "partial-ok" in runs[0]["output"]

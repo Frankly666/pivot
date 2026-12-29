@@ -434,10 +434,26 @@ export function OrcaChatHost({
     })
   }, [])
 
+  const reeditDraft = useCallback((text: string) => {
+    const targetDrafts = todo?.drafts ?? drafts
+    targetDrafts.update(scope, { text, error: '' })
+    requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLTextAreaElement>('[data-native-chat-composer-input]')?.focus({ preventScroll: true })
+    })
+  }, [todo?.drafts, drafts, scope])
+  const regeneratePrompt = useCallback((text: string) => {
+    if (!state.connected || working) return
+    void submit(text)
+  }, [state.connected, working, submit])
   const action = selectedItem && !state.paused && current ? resultAction(selectedItem, current) : null
   const ActiveChatView = resolvedOrcaChatView ?? LazyOrcaChatView
   const chatNode = <ActiveChatView key={`chat:${scope}`}
         onOpenTask={selectedItem ? undefined : onOpenTask}
+        onOpenExecutors={selectedItem ? undefined : onOpenExecutors}
+        readyAgentCount={selectedItem ? undefined : readyAgents.length}
+        mainModel={selectedItem ? undefined : (state.settings?.model ?? undefined)}
+        onReeditDraft={reeditDraft}
+        onRegenerateTurn={selectedItem ? undefined : regeneratePrompt}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
           priority: selectedItem ? undefined : priority,
           executorControl: !selectedItem && !isRestrictedCloud() ? <AgentAssignPicker value={selectedExecutor} readyAgents={readyAgents} disabled={!state.connected} onChange={setSelectedExecutor} /> : undefined,

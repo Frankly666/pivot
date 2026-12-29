@@ -12,6 +12,7 @@ from pivot_app import create_app
 from pivot_app.agent_orchestration import (
     AUTO_AGENT_PRIORITY,
     auto_configure_environment,
+    build_runtime_context_block,
     pick_flash_model,
     pick_smart_model,
     read_routing_policy,
@@ -204,3 +205,27 @@ def test_http_routes_and_cloud_allowlist(database, tmp_path):
             "worker_model": "openai/gpt-5.3-codex",
         })
         assert msg.status_code in (200, 202), msg.text
+
+
+def test_build_runtime_context_block_reports_live_hosts_and_agents(database, tmp_path):
+    ledger = Ledger(database)
+    cfg = replace(_settings(database, tmp_path), root_dir=tmp_path)
+    ledger.upsert_setting("model", "router", {"id": "workbuddy/hy4.1-flash"})
+    _seed_online_worker(ledger, "wrk_cvm", "本机 CVM", {
+        "coordinator_v1": True, "readonly_only": False,
+        "executor:claude-code": "2.1.358", "executor:codex": "0.180.0",
+    })
+    ledger.upsert_setting("executor", "claude-code", {
+        "model": "anthropic/claude-opus-5.5", "allowed_access": ["readonly", "worktree"], "enabled": True,
+    })
+    ledger.upsert_setting("executor", "codex", {
+        "model": "openai/gpt-5.3-codex", "allowed_access": ["readonly"], "enabled": True,
+    })
+    block = build_runtime_context_block(ledger, cfg)
+    assert "## 当前运行环境（实况）" in block
+    assert "workbuddy/hy4.1-flash" in block
+    assert "本机 CVM（可读写 worktree）" in block
+    assert "Claude Code (claude-code) · 版本 2.1.358 · 模型 anthropic/claude-opus-5.5 · 权限 可读写 · 已启用" in block
+    assert "Codex (codex) · 版本 0.180.0 · 模型 openai/gpt-5.3-codex · 权限 只读 · 已启用" in block
+    assert "Goose" in block and "未安装/离线 Agent" in block
+    assert "默认调度策略" in block and "能力目录" in block
