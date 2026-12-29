@@ -856,7 +856,7 @@
   top: auto;
   bottom: 20px;
   z-index: 120;
-  width: min(680px, calc(100% - 40px));
+  width: min(var(--global-stage-width, clamp(740px, 60vw, 860px)), calc(100% - 40px));
   height: calc(100% - 40px);
   max-height: calc(100% - 40px);
   border-radius: 20px;
@@ -877,7 +877,7 @@
 @media (min-width: 901px) {
   :root[data-material] .pivot-workspace > [data-orca-chat-panel][data-right-drawer='global'] {
     left: calc(var(--workspace-sidebar, 240px) + (100% - var(--workspace-sidebar, 240px) - 8px) / 2);
-    width: min(680px, calc(100% - var(--workspace-sidebar, 240px) - 48px));
+    width: min(var(--global-stage-width, clamp(740px, 60vw, 860px)), calc(100% - var(--workspace-sidebar, 240px) - 40px));
   }
 }
 @media (max-width: 767px) {

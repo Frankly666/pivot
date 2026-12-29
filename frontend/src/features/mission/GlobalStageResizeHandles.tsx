@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState } from 'react'
+import type { StageWidthPref } from '../../lib/stageWidthPrefs'
+import { clampStageWidthPx, resolveStageWidthPx, writeStageWidthPref } from '../../lib/stageWidthPrefs'
+import './globalStageResize.css'
+
+type Edge = 'left' | 'right'
+export interface GlobalStageResizeHandlesProps {
+  readonly stageWidthPref?: StageWidthPref
+  readonly viewportWidth?: number
+  readonly sidebarWidth?: number
+  readonly onChange?: (pref: StageWidthPref) => void
+}
+
+export function GlobalStageResizeHandles({ stageWidthPref = { mode: 'standard' }, viewportWidth,
+  sidebarWidth = 240, onChange }: GlobalStageResizeHandlesProps) {
+  const [desktop, setDesktop] = useState(() => typeof window === 'undefined'
+    ? false : window.matchMedia?.('(min-width: 768px)').matches ?? true)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<{ edge: Edge; startX: number; startWidth: number; pointerId: number } | null>(null)
+  const handleRef = useRef<HTMLDivElement | null>(null)
+  const rafRef = useRef<number | null>(null)
+  const widthRef = useRef(0)
+
+  useEffect(() => {
+    const media = window.matchMedia?.('(min-width: 768px)')
+    if (!media) return
+    const update = () => setDesktop(media.matches)
+    update(); media.addEventListener?.('change', update)
+    return () => media.removeEventListener?.('change', update)
+  }, [])
+
+  const drawer = () => rootRef.current?.closest<HTMLElement>('[data-right-drawer="global"]') ?? null
+  const currentWidth = () => {
+    const node = drawer()
+    if (!node) return resolveStageWidthPx(stageWidthPref, viewportWidth ?? window.innerWidth, sidebarWidth)
+    return Math.round(node.getBoundingClientRect().width || resolveStageWidthPx(stageWidthPref, viewportWidth ?? window.innerWidth, sidebarWidth))
+  }
+  const applyWidth = (width: number) => {
+    const node = drawer()
+    if (!node) return
+    const next = clampStageWidthPx(width, viewportWidth ?? window.innerWidth, sidebarWidth)
+    widthRef.current = next
+    node.style.setProperty('--global-stage-width', `${next}px`)
+    node.dataset.stageWide = next >= 940 ? 'true' : 'false'
+  }
+  const finish = (event?: Event) => {
+    const frame = frameRef.current
+    const node = drawer()
+    if (!frame || !node) return
+    const target = event?.currentTarget
+    if (target instanceof HTMLElement) {
+      target.removeEventListener('pointermove', move)
+      if (target.hasPointerCapture?.(frame.pointerId)) target.releasePointerCapture(frame.pointerId)
+    }
+    handleRef.current = null
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    rafRef.current = null
+    frameRef.current = null
+    node.removeAttribute('data-resizing')
+    if (widthRef.current) { const pref = { mode: 'custom' as const, customWidth: widthRef.current }; writeStageWidthPref(pref); onChange?.(pref) }
+  }
+  const reset = () => {
+    const node = drawer()
+    if (!node) return
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    rafRef.current = null
+    frameRef.current = null
+    node.removeAttribute('data-resizing')
+    node.style.setProperty('--global-stage-width', `${resolveStageWidthPx({ mode: 'standard' }, viewportWidth ?? window.innerWidth, sidebarWidth)}px`)
+    node.dataset.stageWide = 'false'
+    writeStageWidthPref({ mode: 'standard' }); onChange?.({ mode: 'standard' })
+  }
+  const move = (event: PointerEvent) => {
+    const frame = frameRef.current
+    if (!frame || event.pointerId !== frame.pointerId) return
+    const delta = (event.clientX - frame.startX) * (frame.edge === 'right' ? 2 : -2)
+    const next = clampStageWidthPx(frame.startWidth + delta, viewportWidth ?? window.innerWidth, sidebarWidth)
+    widthRef.current = next
+    if (rafRef.current === null) rafRef.current = requestAnimationFrame(() => { rafRef.current = null; applyWidth(widthRef.current) })
+  }
+  const start = (edge: Edge, event: React.PointerEvent<HTMLDivElement>) => {
+    const node = drawer()
+    if (!node) return
+    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId)
+    frameRef.current = { edge, startX: event.clientX, startWidth: currentWidth(), pointerId: event.pointerId }
+    handleRef.current = event.currentTarget
+    widthRef.current = frameRef.current.startWidth
+    node.dataset.resizing = 'true'
+    event.currentTarget.addEventListener('pointermove', move)
+    event.currentTarget.addEventListener('pointerup', finish, { once: true })
+    event.currentTarget.addEventListener('pointercancel', finish, { once: true })
+  }
+  useEffect(() => () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    if (handleRef.current) {
+      handleRef.current.removeEventListener('pointermove', move)
+      handleRef.current.removeEventListener('pointerup', finish)
+      handleRef.current.removeEventListener('pointercancel', finish)
+      handleRef.current = null
+    }
+    const node = drawer(); node?.removeAttribute('data-resizing')
+  }, [])
+  if (!desktop) return null
+  return <div ref={rootRef} className="global-stage-resize" aria-hidden="false">
+    {(['left', 'right'] as const).map(edge => <div key={edge} className={`global-stage-resize__edge global-stage-resize__edge--${edge}`}
+      role="separator" aria-orientation="vertical" aria-label="拖动调节对话宽度" tabIndex={0}
+      data-global-stage-resize={edge} onPointerDown={event => start(edge, event)}
+      onDoubleClick={reset} onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === 'Home') { event.preventDefault(); reset(); return }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+        event.preventDefault(); const next = currentWidth() + (event.key === 'ArrowRight' ? 24 : -24); applyWidth(next)
+        const pref = { mode: 'custom' as const, customWidth: widthRef.current }; writeStageWidthPref(pref); onChange?.(pref)
+      }}><span className="global-stage-resize__grip" aria-hidden="true" /></div>)}
+  </div>
+}

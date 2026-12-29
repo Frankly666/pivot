@@ -22,7 +22,7 @@ export function OrcaChatView({
   title, messages, outbox, resultAction, workActivity, foldWorker, timings = [], working = false, workerGroups = [],
   dispatchedTasks = null, dispatchedTurnKeys, onSend, onStop, onClose, seed, memoryKey, composer, onOpenTask,
   taskId, taskState, artifactCount = 0, turnStatus, onOpenDeliverables,
-  readyAgentCount, mainModel, onOpenExecutors, onReeditDraft, onRegenerateTurn,
+  readyAgentCount, mainModel, workers, onOpenExecutors, stageWidthMode, onStageWidthToggle, onReeditDraft, onRegenerateTurn,
 }: OrcaChatViewProps) {
   const disclosures = useOrcaDisclosures(memoryKey)
   const scheme = useSyncExternalStore(subscribeAppearance, () => resolveAppearance(getAppearanceMode()), () => 'light' as const)
@@ -197,6 +197,7 @@ export function OrcaChatView({
     turnTicks={turnTicks} jump={jump} counts={counts} rosterRoot={rosterRoot} chipStack={chipStack} chipBox={chipBox}
     workerGroups={workerGroups} sortedRows={sortedRows} chipLabel={chipLabel} chipGlyph={chipGlyph} summary={summary} now={now} setRosterOpen={setRosterOpen}
     setSheetId={setSheetId} sheetRow={sheetRow} sheetHost={sheetHost} closeWorker={closeWorker} setSheetHost={setSheetHost}
-    onClose={onClose} scrolled={scrolled} title={title} readyAgentCount={readyAgentCount} mainModel={mainModel} onOpenExecutors={onOpenExecutors}
+    onClose={onClose} scrolled={scrolled} title={title} readyAgentCount={readyAgentCount} mainModel={mainModel} workers={workers}
+    onOpenExecutors={onOpenExecutors} stageWidthMode={stageWidthMode} onStageWidthToggle={onStageWidthToggle}
     onStop={onStop} seed={seed} />
 }

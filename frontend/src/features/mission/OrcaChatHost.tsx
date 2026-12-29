@@ -31,6 +31,7 @@ import { useMissionConversation } from '../../entities/conversation/useMissionCo
 import { useGlobalChatModel } from './useGlobalChatModel'
 import { useTaskDetailSync } from './useTaskDetailSync'
 import { OrcaChatDrawer } from './OrcaChatDrawer'
+import { readStageWidthPref, writeStageWidthPref, resolveStageWidthPx, clampStageWidthPx, toggleStageWidthMode, type StageWidthPref } from '../../lib/stageWidthPrefs'
 
 import { LazyOrcaChatView, getOrcaChatView, preloadOrcaChatView } from './orcaChatPreload'
 
@@ -85,8 +86,36 @@ export function OrcaChatHost({
   const conversation = useMissionConversation({ state, transport, taskId: selectedItem?.id, connected: state.connected })
   const { mergeHistory, dialogMessages, active } = conversation
   const rootRef = useRef<HTMLDivElement>(null)
+  const [stageWidthPref, setStageWidthPref] = useState<StageWidthPref>(readStageWidthPref)
+  const [stageViewportWidth, setStageViewportWidth] = useState(() => typeof window === 'undefined' ? 1280 : window.innerWidth)
+  const [stageSidebarWidth, setStageSidebarWidth] = useState(240)
   const dialogState = useMemo(() => ({ ...state, messages: dialogMessages, activeTurnId: active?.turn_id ?? null }), [state, dialogMessages, active])
   const showGlobal = globalOpen && !selectedItem
+  const stageWidthPx = resolveStageWidthPx(stageWidthPref, stageViewportWidth, stageSidebarWidth)
+  const setStagePreference = useCallback((pref: StageWidthPref) => {
+    setStageWidthPref(pref)
+    writeStageWidthPref(pref)
+  }, [])
+  const toggleStageWidth = useCallback(() => setStagePreference(toggleStageWidthMode(stageWidthPref)), [setStagePreference, stageWidthPref])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const readGeometry = () => {
+      const source = rootRef.current ?? document.documentElement
+      const raw = getComputedStyle(source).getPropertyValue('--workspace-sidebar')
+      const parsed = Number.parseFloat(raw)
+      const sidebar = Number.isFinite(parsed) ? parsed : 240
+      setStageViewportWidth(window.innerWidth)
+      setStageSidebarWidth(sidebar)
+      setStageWidthPref(current => {
+        if (current.mode !== 'custom') return current
+        const customWidth = clampStageWidthPx(current.customWidth ?? 740, window.innerWidth, sidebar)
+        return current.customWidth === customWidth ? current : { mode: 'custom', customWidth }
+      })
+    }
+    readGeometry()
+    window.addEventListener('resize', readGeometry)
+    return () => window.removeEventListener('resize', readGeometry)
+  }, [])
   const lookupTurnId = showGlobal && !isRestrictedCloud() && state.connected && !state.activityResyncing
     && state.sessionId === 'user:primary' && active?.role === 'user' && active.channel === 'web' ? active.turn_id : null
   const globalMessages = useMemo(() => showGlobal ? orcaGlobalMessages(dialogState) : [], [showGlobal, dialogState])
@@ -201,6 +230,9 @@ export function OrcaChatHost({
         onOpenExecutors={selectedItem ? undefined : onOpenExecutors}
         readyAgentCount={selectedItem ? undefined : readyAgents.length}
         mainModel={selectedItem ? undefined : (state.settings?.model ?? undefined)}
+        workers={selectedItem ? undefined : state.workers}
+        stageWidthMode={selectedItem ? undefined : stageWidthPref.mode}
+        onStageWidthToggle={selectedItem ? undefined : toggleStageWidth}
         onReeditDraft={reeditDraft}
         onRegenerateTurn={selectedItem ? undefined : regeneratePrompt}
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
@@ -243,6 +275,8 @@ export function OrcaChatHost({
   const drawerMode = selectedItem ? 'task' : globalOpen ? 'global' : undefined
   return <OrcaChatDrawer
     rootRef={rootRef} open={open} layout={layout} drawerMode={drawerMode} boardFilter={boardFilter} desktop={desktop} sidebarCollapsed={sidebarCollapsed}
+    stageWidthPref={stageWidthPref} stageWidthPx={stageWidthPx} stageViewportWidth={stageViewportWidth} stageSidebarWidth={stageSidebarWidth}
+    onStageWidthChange={setStagePreference}
     children={children} showGlobal={showGlobal} globalOpen={globalOpen} onClose={onClose} selectedItem={selectedItem} scope={scope} dismissLayer={dismissLayer} title={title}
     side={side} detailContext={detailContext} state={state} transport={transport} close={close} setSide={setSide} activeGateModel={activeGateModel} gates={gates}
     gateMinimized={gateMinimized} gateItem={gateItem} gateKey={gateKey} setMinimizedGateKey={setMinimizedGateKey} onAction={onAction} detailState={detailState}

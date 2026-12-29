@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { WorkItemDto } from '../../contracts/api'
+import type { WorkItemDto, WorkerNodeDto } from '../../contracts/api'
 import type { PromptPreview } from './PromptBubble'
 import type { ComposerContext } from './OrcaComposer'
 import type { TurnStatusView } from '../../lib/turnStatus'
@@ -7,6 +7,7 @@ import { Bot, FileSearch, ListTodo, Terminal } from 'lucide-react'
 import type { OrcaChatMessage, OrcaToolCall, OrcaTurnTiming, OrcaWorkerGroup } from './orcaChatAdapter'
 import { activityRows, classifyTaskTranscript } from './chatLifecycle'
 import type { OrcaTurnSlot } from './orcaTurnSlots'
+import type { StageWidthMode } from '../../lib/stageWidthPrefs'
 
 export const NATIVE_CHAT_APPEARANCE_ROOT_CLASS = 'native-chat-appearance bg-chat-canvas'
 
@@ -19,7 +20,7 @@ export const NATIVE_CHAT_APPEARANCE_STYLE: CSSProperties = {
   '--chat-line-height': '20px',
   '--chat-prose-line-height': '20px',
   '--chat-code-font-size': '12px',
-  '--chat-content-max-width': '46rem',
+  '--chat-content-max-width': 'min(47rem, 100%)',
   '--chat-inline-code-ratio': `${12 / 13}em`,
   '--chat-estimated-line-height': 22,
   '--chat-estimated-chars-per-line': 96,
@@ -61,7 +62,10 @@ export interface OrcaChatViewProps {
   readonly onOpenDeliverables?: () => void
   readonly readyAgentCount?: number
   readonly mainModel?: string
+  readonly workers?: readonly WorkerNodeDto[]
   readonly onOpenExecutors?: () => void
+  readonly stageWidthMode?: StageWidthMode
+  readonly onStageWidthToggle?: () => void
   readonly onReeditDraft?: (text: string) => void
   readonly onRegenerateTurn?: (promptText: string) => void
 }

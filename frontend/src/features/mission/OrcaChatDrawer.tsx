@@ -8,13 +8,16 @@ import { TaskDrawerFrame } from './TaskDrawerFrame'
 import { TaskBrief } from './TaskBrief'
 import { TaskGitPreview } from './TaskGitEvidence'
 import { TASK_DESKTOP_KEYS } from './taskDrawerKeyboard'
+import { GlobalStageResizeHandles } from './GlobalStageResizeHandles'
+import type { StageWidthPref } from '../../lib/stageWidthPrefs'
 
 type Props = Record<string, any>
 export function OrcaChatDrawer(props: Props) {
   const { rootRef, open, layout, drawerMode, boardFilter, desktop, sidebarCollapsed, children, showGlobal, globalOpen, onClose,
     selectedItem, scope, dismissLayer, title, side, detailContext, state, transport, close, setSide, activeGateModel, gates,
     gateMinimized, gateItem, gateKey, setMinimizedGateKey, onAction, detailState, git, detailError, setRetry,
-    briefContext, taskMessages, onOpenExecutors, chat } = props
+    briefContext, taskMessages, onOpenExecutors, chat, stageWidthPref, stageWidthPx, stageViewportWidth, stageSidebarWidth,
+    onStageWidthChange } = props
   return (
     <div ref={rootRef} data-peek-open={open || undefined} data-peek-layout={layout}
       data-drawer-mode={drawerMode} data-drawer-active={drawerMode}
@@ -32,6 +35,9 @@ export function OrcaChatDrawer(props: Props) {
       {selectedItem || globalOpen ? (
         <BoardDock key="conversation" continuityTaskId={selectedItem?.id} data-orca-chat-panel="" data-right-drawer={selectedItem ? 'task' : 'global'}
           data-has-drawer-frame={selectedItem ? 'true' : undefined}
+          data-stage-width-mode={!selectedItem ? stageWidthPref?.mode : undefined}
+          data-stage-wide={!selectedItem && (stageWidthPref?.mode === 'wide' || (stageWidthPx ?? 0) >= 940) ? 'true' : undefined}
+          style={!selectedItem && (stageViewportWidth ?? 0) >= 768 ? { '--global-stage-width': `${stageWidthPx}px` } as React.CSSProperties : undefined}
           className="absolute z-30 flex flex-col [-webkit-app-region:no-drag] right-2 top-2 w-[min(var(--issue-peek-width),calc(100%-1rem))] overflow-hidden rounded-xl bg-background shadow-[var(--floating-shadow)] ring-1 ring-floating-border above-chat-launcher"
           onKeyDown={(event) => {
             // Desktop tasks also have focusable board controls outside this aside.
@@ -42,6 +48,8 @@ export function OrcaChatDrawer(props: Props) {
             dismissLayer(event.target as HTMLElement, event.currentTarget)
           }}
           role="dialog" aria-modal="false" aria-label={title}>
+          {!selectedItem && <GlobalStageResizeHandles stageWidthPref={stageWidthPref as StageWidthPref | undefined}
+            viewportWidth={stageViewportWidth} sidebarWidth={stageSidebarWidth} onChange={onStageWidthChange} />}
           {selectedItem ? <TaskDrawerFrame span={side === 'flow' ? 'column' : side ? 'workspace' : 'none'} sidePane={side} initialLayout={layout === 'float' ? 'stack' : 'split'}>
             <TaskPanel gates={gates} key={scope} item={selectedItem} {...detailContext} workers={state.workers}
             sidePane={side} onSidePane={setSide} transport={transport} connected={state.connected} onClose={close}

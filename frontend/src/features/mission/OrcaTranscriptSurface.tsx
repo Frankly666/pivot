@@ -1,6 +1,7 @@
-import { ArrowDown, X } from 'lucide-react'
+import { ArrowDown, Maximize2, Minimize2, X } from 'lucide-react'
 import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react'
 import type { WorkItemDto } from '../../contracts/api'
+import type { WorkerNodeDto } from '../../contracts/api'
 import type { ResolvedAppearance } from '../../lib/appearance'
 import type { TurnStatusView } from '../../lib/turnStatus'
 import type { ChatTurnNavSource } from '../../ui/ChatTurnNav'
@@ -13,16 +14,17 @@ import { EarlierRows } from '../../ui/HistoryWindow'
 import { OverlayScrollbar } from '../../ui/OverlayScrollbar'
 import { cn } from '../../shared/orca/classNames'
 import { translate } from '../../shared/orca/i18n'
-import { shortModelId } from './composerModels'
 import { LiveTurnStatus, WorkerProgressLine } from './TurnActivityLine'
 import { OrcaWorkerChip, OrcaWorkerRoster } from './OrcaWorkerDock'
 import { OrcaWorkerSheet } from './OrcaWorkerSheet'
+import { OnlineAgentsPopover } from './OnlineAgentsPopover'
 import { OrcaComposer } from './OrcaComposer'
 import type { ComposerContext } from './OrcaComposer'
 import type { OrcaChatMessage, OrcaWorkerGroup, OrcaWorkerRow } from './orcaChatAdapter'
 import type { OrcaChatViewProps, TranscriptItem } from './transcriptItems'
 import { NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS } from './OrcaRows'
 import { NATIVE_CHAT_APPEARANCE_ROOT_CLASS, WORKER_DOCK_FLOAT_CLASS, NATIVE_CHAT_APPEARANCE_STYLE, GLOBAL_STARTERS, selectChatRow } from './transcriptItems'
+import type { StageWidthMode } from '../../lib/stageWidthPrefs'
 
 interface Props {
   readonly rootRef: RefObject<HTMLDivElement | null>
@@ -71,7 +73,10 @@ interface Props {
   readonly title: string
   readonly readyAgentCount?: number
   readonly mainModel?: string
+  readonly workers?: readonly WorkerNodeDto[]
   readonly onOpenExecutors?: () => void
+  readonly stageWidthMode?: StageWidthMode
+  readonly onStageWidthToggle?: () => void
   readonly onStop?: () => void
   readonly seed?: string | null
   readonly jumpingRef: MutableRefObject<boolean>
@@ -83,7 +88,7 @@ export function OrcaTranscriptSurface(props: Props) {
     onSend, onReeditDraft, content, taskState, liveWorkerMessages, taskId, hasLiveStatusRow, turnStatus, workActivity, resultAction,
     outbox, turnTicks, jump, counts, rosterRoot, chipStack, chipBox, workerGroups, sortedRows, chipLabel,
     chipGlyph, summary, now, setRosterOpen, setSheetId, sheetRow, sheetHost, closeWorker, setSheetHost, onClose, scrolled, title,
-    readyAgentCount, mainModel, onOpenExecutors, onStop, seed, jumpingRef, followRef, setShowJump, hasItems } = props
+    readyAgentCount, mainModel, workers, onOpenExecutors, stageWidthMode, onStageWidthToggle, onStop, seed, jumpingRef, followRef, setShowJump, hasItems } = props
   return (
     <div ref={rootRef} data-native-chat-root="true" data-native-chat-working={working ? 'true' : 'false'} data-orca-chat=""
       tabIndex={-1} data-native-chat-scheme={scheme} style={NATIVE_CHAT_APPEARANCE_STYLE} aria-busy={working || undefined}
@@ -208,14 +213,10 @@ export function OrcaTranscriptSurface(props: Props) {
         <header className="orca-global-bar" data-scrolled={scrolled ? 'true' : undefined} inert={sheetShown}>
           <span className="orca-global-title"><span className="orca-global-badge" aria-hidden="true"><SuperAgentMark size={15} strokeWidth={2.2} /></span><strong>Super Agent</strong><span>{title}</span></span>
           <span className="orca-global-actions">
-            {(readyAgentCount !== undefined || mainModel) && (
-              <button type="button" className="orca-global-pill" data-ok={readyAgentCount && readyAgentCount > 0 ? 'true' : undefined}
-                title={mainModel ? `主脑模型：${mainModel}` : '打开执行器与模型设置'}
-                onClick={() => onOpenExecutors?.()}>
-                <i className="orca-global-pill__dot" aria-hidden="true" />
-                <span>{readyAgentCount !== undefined && readyAgentCount > 0 ? `${readyAgentCount} 个 Agent 就绪` : (mainModel ? shortModelId(mainModel) : '查看环境')}</span>
-              </button>
-            )}
+            {(readyAgentCount !== undefined || mainModel) && <OnlineAgentsPopover readyAgentCount={readyAgentCount} mainModel={mainModel} workers={workers} onOpenExecutors={onOpenExecutors} />}
+            {stageWidthMode && onStageWidthToggle && <button type="button" className="orca-stage-width-toggle" aria-pressed={stageWidthMode === 'wide'}
+              aria-label={stageWidthMode === 'wide' ? '切换到标准宽度' : '切换到宽屏'} title={stageWidthMode === 'wide' ? '切换到标准宽度' : '切换到宽屏'}
+              onClick={onStageWidthToggle}>{stageWidthMode === 'wide' ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}</button>}
             <button type="button" aria-label={translate('components.native-chat.subagents.close', 'Close')} onClick={onClose}
               data-guide="close-dispatch" className="orca-global-close">
               <X aria-hidden="true" size={15} strokeWidth={1.7} />
