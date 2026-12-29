@@ -2,7 +2,7 @@
 
 本文档把项目已落地的核心动效基线（第 002 / 013 / 014 / 017 期）与用户新增沉淀的 **11 期交互/排版规范（第 022 / 023 / 025–033 期）** 统一收敛为可执行、可测试、可审计的工程标准。
 
-> 说明：第 029 期在用户提交素材中出现两次，已合并去重。全部参数均与 [gemini-motion-acceptance.md](file:///Users/franklynxu/pivot-calibre/docs/gemini-motion-acceptance.md) 中的工程硬红线核对一致。
+> 说明：第 029 期在用户提交素材中出现两次，已合并去重。全部参数均与 [gemini-motion-acceptance.md](gemini-motion-acceptance.md) 中的工程硬红线核对一致。
 
 ---
 
