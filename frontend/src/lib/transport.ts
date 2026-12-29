@@ -413,8 +413,8 @@ export class KernelTransport {
     return res.blob()
   }
 
-  probeAgents(signal?: AbortSignal) {
-    return this.req<Record<string,AgentProbe>>('/user/executor-detection', { signal })
+  probeAgents(signal?: AbortSignal, includeAcp = false) {
+    return this.req<Record<string,AgentProbe>>('/user/executor-detection' + (includeAcp ? '?include_acp=true' : ''), { signal })
   }
 
   threads(signal?: AbortSignal) {

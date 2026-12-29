@@ -85,4 +85,5 @@ export interface AgentProbe {
   installed: boolean | null
   adapter: boolean
   managed_setup?: boolean
+  login_required?: boolean
 }

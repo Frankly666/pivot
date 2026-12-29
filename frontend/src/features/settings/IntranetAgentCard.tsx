@@ -15,6 +15,7 @@ export interface IntranetAgentCardProps {
   readonly entry: ExecutorCatalogEntry
   readonly profile: ExecutorProfileDto
   readonly onlineVersion: string | null
+  readonly needsAuth?: boolean
   readonly models: readonly string[]
   readonly expanded: boolean
   readonly saving: boolean
@@ -29,6 +30,7 @@ export function IntranetAgentCard({
   entry,
   profile,
   onlineVersion,
+  needsAuth = false,
   models,
   expanded,
   saving,
@@ -64,9 +66,9 @@ export function IntranetAgentCard({
           </div>
           {guide && <span className="iah-agent__desc">{guide.use}</span>}
         </div>
-        <span className={`iah__pill${isOnline ? ' iah__pill--ok' : ''}`}>
+        <span className={`iah__pill${isOnline ? ' iah__pill--ok' : needsAuth ? ' iah__pill--warn' : ''}`}>
           <i className="iah__dot" aria-hidden="true" />
-          {isOnline ? `在线 · ${onlineVersion}` : '未检测到'}
+          {isOnline ? `在线 · ${onlineVersion}` : needsAuth ? '已安装 · 需登录' : '未检测到'}
         </span>
         <span className="iah__pill" data-access-pill={canWrite ? 'worktree' : 'readonly'}>
           {canWrite ? '可读写' : '只读'}
@@ -165,7 +167,22 @@ export function IntranetAgentCard({
             </div>
           </div>
 
-          {!isOnline && guide && meta.installCmd && (
+          {!isOnline && needsAuth && entry.id === 'cursor' && (
+            <div className="iah-install">
+              <div className="iah-install__head">
+                <span>已完成 CLI 安装，登录 Cursor 账号或配置 CURSOR_API_KEY 后自动上线</span>
+                {guide && <a className="iah-install__link" href={guide.url} target="_blank" rel="noopener noreferrer">
+                  官方文档 <ExternalLink size={12} aria-hidden="true" />
+                </a>}
+              </div>
+              <div className="iah-cmd">
+                <code>cursor-agent login</code>
+                <CopyButton text="cursor-agent login" label="复制 Cursor CLI 登录命令" />
+              </div>
+            </div>
+          )}
+
+          {!isOnline && !needsAuth && guide && meta.installCmd && (
             <div className="iah-install">
               <div className="iah-install__head">
                 <span>在执行机安装官方 CLI 后自动检测上线</span>

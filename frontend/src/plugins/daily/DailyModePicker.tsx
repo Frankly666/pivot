@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, ListChecks, SlidersHorizontal, Terminal } from 'lucide-react'
 import { Conversation } from '../../ui/RailIcons'
-import { ModeBadgeIcon, type ModeBadgeTone } from '../../ui/ModeBadgeIcon'
+import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import type { DailyMode } from '../../contracts/daily'
 import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
 
@@ -13,14 +13,13 @@ export interface DailyModeOption {
   readonly label: string
   readonly desc: string
   readonly icon: ModeIcon
-  readonly tone: ModeBadgeTone
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal, tone: 'cobalt' },
-  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal, tone: 'amber' },
-  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks, tone: 'emerald' },
-  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon, tone: 'iris' },
+  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: Terminal },
+  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
+  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation as ModeIcon },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
@@ -186,7 +185,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
             className={`daily-mode__option${selected ? ' is-selected' : ''}`}
             onMouseMove={() => setActiveValue(item.value)}
             onClick={() => chooseMode(item.value)}>
-            <ModeBadgeIcon icon={ItemIcon} tone={item.tone} size="md" className="daily-mode__option-badge" />
+            <ModeBadgeIcon icon={ItemIcon} size="md" active={selected} className="daily-mode__option-badge" />
             <span className="daily-mode__option-copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>
@@ -204,7 +203,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
-        <ModeBadgeIcon icon={Icon} tone={current.tone} size="sm" />
+        <ModeBadgeIcon icon={Icon} size="sm" />
         <span>{current.label}</span>
         <ChevronDown size={12} strokeWidth={1.7} className="daily-mode__chevron" aria-hidden />
       </button>

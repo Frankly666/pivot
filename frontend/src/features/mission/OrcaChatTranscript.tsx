@@ -92,10 +92,10 @@ export interface OrcaChatViewProps {
 }
 
 const GLOBAL_STARTERS = [
-  { icon: Bot, tone: 'cobalt' as const, title: '查看在线 Agent 与模型', desc: '核对本机主机、可用 CLI 与默认策略', text: '我现在的执行机和可用 Agent 有哪些？分别配了什么模型和权限？' },
-  { icon: ListTodo, tone: 'iris' as const, title: '梳理当前看板进度', desc: '汇总进行中、待审批与下一步优先项', text: '帮我查看当前看板上的任务进度和待处理事项，并给出优先级建议。' },
-  { icon: FileSearch, tone: 'emerald' as const, title: '派发只读调研任务', desc: '让后台 Agent 查阅资料并产出报告', seed: '帮我调研：' },
-  { icon: Terminal, tone: 'amber' as const, title: '派发代码修改任务', desc: '在隔离 worktree 中改代码并跑测试', seed: '帮我修改代码：' },
+  { icon: Bot, title: '查看在线 Agent 与模型', desc: '核对本机主机、可用 CLI 与默认策略', text: '我现在的执行机和可用 Agent 有哪些？分别配了什么模型和权限？' },
+  { icon: ListTodo, title: '梳理当前看板进度', desc: '汇总进行中、待审批与下一步优先项', text: '帮我查看当前看板上的任务进度和待处理事项，并给出优先级建议。' },
+  { icon: FileSearch, title: '派发只读调研任务', desc: '让后台 Agent 查阅资料并产出报告', seed: '帮我调研：' },
+  { icon: Terminal, title: '派发代码修改任务', desc: '在隔离 worktree 中改代码并跑测试', seed: '帮我修改代码：' },
 ] as const
 
 function cssEscapeId(id: string): string {
@@ -546,7 +546,7 @@ export function OrcaChatView({
                                 if ('text' in item && composer?.connected !== false) void onSend(item.text)
                                 else if ('seed' in item) onReeditDraft?.(item.seed)
                               }}>
-                              <ModeBadgeIcon icon={Icon} tone={item.tone} size="lg" />
+                              <ModeBadgeIcon icon={Icon} size="lg" />
                               <span className="pivot-welcome__card-copy"><strong>{item.title}</strong><small>{item.desc}</small></span>
                             </button>
                           )

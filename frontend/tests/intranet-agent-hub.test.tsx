@@ -82,6 +82,10 @@ describe('IntranetAgentHub', () => {
       })),
       fetchExecutorRouting: vi.fn(async () => ({ default_executor: null, priority: ['claude-code', 'codex'] })),
       putExecutorRouting: vi.fn(async (body: { default_executor: string | null }) => ({ default_executor: body.default_executor, priority: ['claude-code', 'codex'] })),
+      probeAgents: vi.fn(async () => ({
+        cursor: { installed: true, adapter: true, login_required: true },
+        codex: { installed: false, adapter: true, login_required: false },
+      })),
       createJoinCode,
       listJoinCodes: vi.fn(async () => []),
       revokeJoinCode: vi.fn(async () => ({ code_id: 'jcd_1', revoked: true })),
@@ -92,7 +96,7 @@ describe('IntranetAgentHub', () => {
       toggleWorker: vi.fn(async () => undefined),
     }
 
-    const { host, unmount } = await mount(createElement(IntranetAgentHub, {
+    const { host, rerender, unmount } = await mount(createElement(IntranetAgentHub, {
       view: INITIAL_STATE,
       dispatch,
       transport: transport as never,
@@ -108,6 +112,8 @@ describe('IntranetAgentHub', () => {
       expect(host.querySelector('[data-ready-count]')?.getAttribute('data-ready-count')).toBe(2)
       expect(host.querySelector('[data-online-count]')?.getAttribute('data-online-count')).toBe(1)
       expect(host.textContent).toContain('本机 CVM')
+      expect(host.querySelector('[data-iah-agent="cursor"]')?.textContent).toContain('已安装 · 需登录')
+      expect(transport.probeAgents).toHaveBeenCalledWith(undefined, true)
 
       const geminiToggle = host.querySelector('[aria-label="启用 Gemini CLI"]')!
       await fire(geminiToggle, 'click')
@@ -116,6 +122,27 @@ describe('IntranetAgentHub', () => {
         expect.objectContaining({ enabled: false }),
         expect.any(String),
       )
+      expect(host.querySelector('[data-ready-count]')?.getAttribute('data-ready-count')).toBe(1)
+
+      await rerender(createElement(IntranetAgentHub, {
+        view: {
+          ...INITIAL_STATE,
+          workers: [{
+            id: 'wrk_cvm', name: '本机 CVM', capacity: 2, paused: false, revoked: false,
+            last_seen_at: new Date().toISOString(),
+            labels: {
+              os: 'linux', coordinator_v1: true,
+              'executor:claude-code': '2.1.100', 'executor:codex': '0.180.0', 'executor:pi': '0.73.1',
+            },
+          }],
+        },
+        dispatch, transport: transport as never, onOpenMagpie: vi.fn(),
+      }))
+      expect(host.querySelector('[data-ready-count]')?.getAttribute('data-ready-count')).toBe(3)
+
+      const cursorExpand = host.querySelector('[aria-label="配置 Cursor CLI"]')!
+      await fire(cursorExpand, 'click')
+      expect(host.querySelector('[data-iah-agent="cursor"]')?.textContent).toContain('cursor-agent login')
 
       const autoBtn = host.querySelector('[data-auto-configure]')!
       await fire(autoBtn, 'click')

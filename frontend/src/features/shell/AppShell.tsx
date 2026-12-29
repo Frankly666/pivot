@@ -217,8 +217,10 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     if (!state.connected) return
     const controller = new AbortController()
     let busy = false
+    let queued = false
     const refresh = async () => {
-      if (busy || document.hidden) return
+      if (document.hidden) return
+      if (busy) { queued = true; return }
       busy = true
       const revision = workersRevision.current
       try {
@@ -229,8 +231,10 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         }
       } catch {
         if (!controller.signal.aborted && revision === workersRevision.current) setWorkersUnavailable(true)
+      } finally {
+        busy = false
+        if (queued && !controller.signal.aborted) { queued = false; void refresh() }
       }
-      finally { busy = false }
     }
     refreshWorkersRef.current = () => { void refresh() }
     if (running) void refresh()

@@ -3,7 +3,7 @@ import {
   AlertCircle, ArrowRight, Brain, Check, ChevronRight, FileCode2,
   ListTodo, Loader2, Monitor, Search, ServerCog, SlidersHorizontal, Wrench, X, Zap,
 } from 'lucide-react'
-import { ModeBadgeIcon, type ModeBadgeTone } from '../../ui/ModeBadgeIcon'
+import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import type { ConfigProposalBlock, ConfigTraceBlock, DailyLiveStatus, DailyMode, DailyReasoningBlock, ToolRunsBlock, TurnMetaBlock } from '../../contracts/daily'
 import type { MessageDto } from '../../contracts/api'
 import { StatusDot } from '../shared/PluginPage'
@@ -16,21 +16,20 @@ interface StarterItem {
   readonly desc: string
   readonly text: string
   readonly icon: StarterIcon
-  readonly tone: ModeBadgeTone
 }
 
 const STARTERS: readonly StarterItem[] = [
-  { label: '诊断当前配置', desc: '检查主脑、执行器与节点状态', icon: Search, tone: 'cobalt', text: '检查当前主脑模型、执行器档案、在线工作机节点和能力库状态，告诉我还缺什么并给出可确认的配置建议。' },
-  { label: '切换模型', desc: '查看已验证模型并切换默认', icon: SlidersHorizontal, tone: 'amber', text: '帮我查看当前可用的已验证模型，并问我要切换主脑模型还是执行器模型。' },
-  { label: '管理技能与 MCP', desc: '浏览已安装能力并添加内置技能', icon: Wrench, tone: 'emerald', text: '列出当前已安装的技能/MCP 和可添加的内置技能，帮我决定启用或添加哪些。' },
-  { label: '接入本机工作机', desc: '校验条件并生成只读节点确认卡', icon: ServerCog, tone: 'iris', text: '检查本机工作机接入条件；如果条件满足，给我生成接入本机只读工作机的确认卡。' },
+  { label: '诊断当前配置', desc: '检查主脑、执行器与节点状态', icon: Search, text: '检查当前主脑模型、执行器档案、在线工作机节点和能力库状态，告诉我还缺什么并给出可确认的配置建议。' },
+  { label: '切换模型', desc: '查看已验证模型并切换默认', icon: SlidersHorizontal, text: '帮我查看当前可用的已验证模型，并问我要切换主脑模型还是执行器模型。' },
+  { label: '管理技能与 MCP', desc: '浏览已安装能力并添加内置技能', icon: Wrench, text: '列出当前已安装的技能/MCP 和可添加的内置技能，帮我决定启用或添加哪些。' },
+  { label: '接入本机工作机', desc: '校验条件并生成只读节点确认卡', icon: ServerCog, text: '检查本机工作机接入条件；如果条件满足，给我生成接入本机只读工作机的确认卡。' },
 ]
 
 const CODEX_STARTERS: readonly StarterItem[] = [
-  { label: '一键诊断并配置环境', desc: '检查主脑、7 个 Agent 与在线节点', icon: Zap, tone: 'cobalt', text: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent（Claude Code / Codex / Gemini 等）、在线执行机和工作区环境，告诉我还缺什么并给出可直接确认或执行的方案。' },
-  { label: '查看机器与工作区状态', desc: '检测 Node/Python/CLI 与目录文件', icon: Monitor, tone: 'emerald', text: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并用简明表格汇报。' },
-  { label: '新建办公文档 / 脚本', desc: '浏览工作区并协助创建脚本或文档', icon: FileCode2, tone: 'amber', text: '先查看当前工作区有哪些文件，然后问我需要生成什么办公文档或自动化脚本。' },
-  { label: '查看当前看板任务', desc: '汇总任务进度与下一步优先项', icon: ListTodo, tone: 'iris', text: '列出当前看板上的任务状态，帮我总结下一步优先级或待处理事项。' },
+  { label: '一键诊断并配置环境', desc: '检查主脑、7 个 Agent 与在线节点', icon: Zap, text: '请帮我一键检查并配置当前环境：查看主脑模型、全部 7 个官方 Agent（Claude Code / Codex / Gemini 等）、在线执行机和工作区环境，告诉我还缺什么并给出可直接确认或执行的方案。' },
+  { label: '查看机器与工作区状态', desc: '检测 Node/Python/CLI 与目录文件', icon: Monitor, text: '运行命令检查工作区文件、Node/Python/Git 版本以及已安装的官方 CLI（claude、codex、gemini），并用简明表格汇报。' },
+  { label: '新建办公文档 / 脚本', desc: '浏览工作区并协助创建脚本或文档', icon: FileCode2, text: '先查看当前工作区有哪些文件，然后问我需要生成什么办公文档或自动化脚本。' },
+  { label: '查看当前看板任务', desc: '汇总任务进度与下一步优先项', icon: ListTodo, text: '列出当前看板上的任务状态，帮我总结下一步优先级或待处理事项。' },
 ]
 
 export function DailyStarterChips({ mode, disabled, onPick }: {
@@ -47,7 +46,7 @@ export function DailyStarterChips({ mode, disabled, onPick }: {
         return (
           <button key={item.label} type="button" className="daily-starter" disabled={disabled}
             onClick={() => onPick(item.text)}>
-            <ModeBadgeIcon icon={Icon} tone={item.tone} size="lg" />
+            <ModeBadgeIcon icon={Icon} size="lg" />
             <span className="daily-starter__copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>

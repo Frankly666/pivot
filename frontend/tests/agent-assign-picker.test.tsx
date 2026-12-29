@@ -154,10 +154,12 @@ describe('AgentAssignPicker & dialogue craft', () => {
     const cardsSrc = readFileSync(resolve(__dirname, '../src/plugins/daily/DailyConfigCards.tsx'), 'utf-8')
     expect(pickerSrc).not.toContain('LOBE_MARKS')
     expect(cardsSrc).not.toContain('LOBE_MARKS')
-    expect(renderToStaticMarkup(<DailyModePicker value="codex" onChange={vi.fn()} />)).toContain('data-mode-badge="cobalt"')
+    const pickerHtml = renderToStaticMarkup(<DailyModePicker value="codex" onChange={vi.fn()} />)
+    expect(pickerHtml).toContain('p2-mode-badge')
+    expect(pickerHtml).toContain('data-size="sm"')
+    expect(pickerHtml).not.toContain('data-mode-badge=')
     const startersHtml = renderToStaticMarkup(<DailyStarterChips mode="codex" onPick={vi.fn()} />)
-    for (const tone of ['cobalt', 'emerald', 'amber', 'iris']) {
-      expect(startersHtml).toContain(`data-mode-badge="${tone}"`)
-    }
+    expect(startersHtml.match(/data-size="lg"/g)?.length).toBe(4)
+    expect(startersHtml).not.toContain('data-mode-badge=')
   })
 })

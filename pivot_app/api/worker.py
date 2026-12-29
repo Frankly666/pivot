@@ -114,14 +114,28 @@ def _register_event_ingest(router: APIRouter, ledger: Ledger, bus: EventBus, pro
                     publish_reasoning(bus, job.task_id, task.session_id if task is not None else "user:primary")
                 projector.publish(bus, job.task_id, gates=True)
         return ack.model_dump(mode="json")
+def _worker_presence_sig(labels: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted(
+        (k, str(v)) for k, v in labels.items()
+        if k.startswith("executor:") or k in ("os", "readonly_only", "coordinator_v1")
+    ))
 def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus, projector: ActionProjector,
                                terminals: Any | None = None, *, projects=None) -> None:
+    seen_presence: dict[str, tuple[tuple[tuple[str, str], ...], float]] = {}
+    def _note_presence(wid: str, labels: dict[str, Any]) -> None:
+        sig, now = _worker_presence_sig(labels), time.monotonic()
+        prev = seen_presence.get(wid)
+        if prev is None or prev[0] != sig or (now - prev[1]) > 75.0:
+            bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        seen_presence[wid] = (sig, now)
     @router.post("/enroll")
     def enroll(req: EnrollReq, request: Request) -> dict[str, Any]:
         text_mode = request.scope.get("pivot.text_enrollment")
         args = (req.join_code, "Pivot · 文本助手", {}, 1) if text_mode else (req.join_code, req.name, req.labels, req.capacity)
         options = {"require_text": True} if text_mode else {}
-        return _ledger_call(ledger.enroll, *args, **options).model_dump(mode="json")
+        cred = _ledger_call(ledger.enroll, *args, **options)
+        bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        return cred.model_dump(mode="json")
     @router.post("/claim")
     async def claim(request: Request, wait_s: int = 0) -> Response:
         wid, body = await _auth_worker(request, ledger)
@@ -130,12 +144,14 @@ def _register_claim_and_events(router: APIRouter, ledger: Ledger, bus: EventBus,
         if wid.startswith("wrk_text_"):
             if labels.get("text_review_v1") is not True:
                 await asyncio.to_thread(ledger.update_worker_presence, wid, labels={})
+                _note_presence(wid, {})
                 return Response(status_code=204)
             keep = ("os", "executor:claude-code", "text_review_v1", "readonly_only", "coordinator_v1",
                     "review:workbuddy/hy4std", "review:workbuddy/hy4flash")
             labels = {k: labels[k] for k in keep if k in labels}
         else: labels.pop("text_review_v1", None)
         await asyncio.to_thread(ledger.update_worker_presence, wid, labels=labels)
+        _note_presence(wid, labels)
         input_only, reported_os = labels.get("input_only_v1") is True, str(labels.get("os") or "")
         repos, deadline = _allowed_repos(req, wid, projects or {}), time.monotonic() + min(max(0, wait_s), WORKER_CLAIM_WAIT_SECONDS)
         scope, wake_state = ({"pinned_repos": repos} if repos else {}), getattr(request.app.state, "worker_wake", None)

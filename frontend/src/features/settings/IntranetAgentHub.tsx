@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ExternalLink, RefreshCw, SlidersHorizontal, Wand2 } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfileRequest, WorkerNodeDto } from '../../contracts/api'
 import type { AutoConfigureResultDto, OrchestrationRoutingDto } from '../../contracts/orchestration'
-import type { DailyMode } from '../../contracts/daily'
+import type { AgentProbe, DailyMode } from '../../contracts/daily'
 import { hasNativeMagpie } from '../../lib/cloud'
 import { KernelTransport, requestCloudSetup } from '../../lib/transport'
 import type { ScreenProps } from '../../registry/types'
@@ -57,31 +57,31 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
   const [autoResult, setAutoResult] = useState<AutoConfigureResultDto | null>(null)
   const [autoError, setAutoError] = useState('')
   const [workers, setWorkers] = useState<readonly WorkerNodeDto[]>(view.workers ?? [])
+  const [probes, setProbes] = useState<Record<string, AgentProbe>>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [saveStates, setSaveStates] = useState<Record<string, { state: 'idle' | 'saved' | 'error'; error: string }>>({})
   const inFlight = useRef(false)
+  const prevViewWorkers = useRef(view.workers)
+  useEffect(() => {
+    if (view.workers && view.workers !== prevViewWorkers.current) { prevViewWorkers.current = view.workers; setWorkers(view.workers) }
+  }, [view.workers])
 
   const refreshAll = useCallback(async () => {
-    setLoading(true)
-    setLoadError('')
+    setLoading(true); setLoadError('')
     try {
-      const [statusRes, profileRes, workerRes, routingRes] = await Promise.allSettled([
-        readStatus(), transport.fetchExecutorProfiles(true), transport.fetchWorkers(), transport.fetchExecutorRouting?.(),
+      const [statusRes, profileRes, workerRes, routingRes, probeRes] = await Promise.allSettled([
+        readStatus(), transport.fetchExecutorProfiles(true), transport.fetchWorkers(), transport.fetchExecutorRouting?.(), transport.probeAgents?.(undefined, true),
       ])
       if (statusRes.status === 'fulfilled') setCloud(statusRes.value)
       if (profileRes.status === 'fulfilled') setProfiles(profileRes.value.profiles)
       else setLoadError('未能读取 Agent 配置。')
-      if (workerRes.status === 'fulfilled') {
-        setWorkers(workerRes.value)
-        dispatch.observeWorkers?.(workerRes.value)
-      }
+      if (workerRes.status === 'fulfilled') { setWorkers(workerRes.value); dispatch.observeWorkers?.(workerRes.value) }
       if (routingRes.status === 'fulfilled' && routingRes.value) setRouting(routingRes.value)
-    } finally {
-      setLoading(false)
-    }
+      if (probeRes.status === 'fulfilled' && probeRes.value) setProbes(probeRes.value)
+    } finally { setLoading(false) }
   }, [transport, dispatch])
 
   useEffect(() => { void refreshAll() }, [refreshAll])
@@ -176,7 +176,7 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
   const versions = useMemo(() => onlineVersionMap(workers), [workers])
   const models = cloud?.models ?? []
   const orderedAgents = useMemo(() => [...EXECUTOR_CATALOG].sort((a, b) => Number(versions.has(b.id)) - Number(versions.has(a.id))), [versions])
-  const readyCount = EXECUTOR_CATALOG.filter((entry) => versions.has(entry.id)).length
+  const readyCount = EXECUTOR_CATALOG.filter((entry) => versions.has(entry.id) && profiles[entry.id]?.enabled !== false).length
   const routingOptions = useMemo(() => [
     { value: '', label: '自动调度（按优先级选优）' },
     ...EXECUTOR_CATALOG.map((entry) => ({
@@ -277,6 +277,7 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
             return (
               <IntranetAgentCard
                 key={entry.id} entry={entry} profile={profile} onlineVersion={versions.get(entry.id) ?? null}
+                needsAuth={Boolean(!versions.has(entry.id) && probes[entry.id]?.installed && probes[entry.id]?.login_required)}
                 models={models} expanded={expanded === entry.id} saving={savingId === entry.id}
                 saveState={status.state} saveError={status.error}
                 onToggleExpand={() => setExpanded((cur) => cur === entry.id ? null : entry.id)}

@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, create_model
 from sqlalchemy import select
 from pivot_app import onboarding
 from pivot_app.agent_orchestration import auto_configure_environment, read_routing_policy, save_routing_policy
-from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, find_cli_binary
+from pivot_app.executor_catalog import ACP_CLASSES, ALL_EXECUTOR_IDS, ALL_EXECUTOR_SPECS, cli_login_ready, find_cli_binary
 from pivot_app.local_worker import LocalWorkerSetup, require_control_host
 from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
@@ -73,15 +73,17 @@ def _mint_local_enrollment(ledger: Ledger, classes: list[str]) -> tuple[str, str
     cred = ledger.enroll(code, "worker-local", {"os": sys.platform, "source": "executor-local-setup"}, 1)
     return cred.worker_id, cred.secret
 def detect_local(*, include_acp: bool = False) -> dict[str, dict[str, bool | None]]:
-    """PATH presence in the control service. No credential or login inference."""
+    """PATH presence in the control service, plus auth check for installed Cursor CLI."""
     from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES, _find_cli
-    result = {}
+    result: dict[str, dict[str, bool | None]] = {}
     for name in onboarding.KNOWN_CLASSES:
         try:
-            installed = _find_cli(name) is not None
+            bin_path = _find_cli(name)
+            installed: bool | None = bin_path is not None
+            login_required = name == "cursor" and bin_path is not None and not cli_login_ready("cursor", bin_path)
         except OSError:
-            installed = None
-        result[name] = {"installed": installed, "adapter": name in SUPPORTED_LOCAL_CLASSES}
+            installed, login_required = None, False
+        result[name] = {"installed": installed, "adapter": name in SUPPORTED_LOCAL_CLASSES, "login_required": login_required}
     if include_acp:
         for spec in ALL_EXECUTOR_SPECS:
             if spec.id in result:
@@ -90,7 +92,7 @@ def detect_local(*, include_acp: bool = False) -> dict[str, dict[str, bool | Non
                 installed = find_cli_binary(spec.cli_binary) is not None
             except OSError:
                 installed = None
-            result[spec.id] = {"installed": installed, "adapter": True}
+            result[spec.id] = {"installed": installed, "adapter": True, "login_required": False}
     return result
 def _resolve_local_setup_models(ledger: Ledger, requested: list[str]) -> dict[str, str] | None:
     from pivot_app.model_catalog import is_gateway_model_id
@@ -113,52 +115,44 @@ def _resolve_local_setup_models(ledger: Ledger, requested: list[str]) -> dict[st
                 return None
             model_map[cls] = effective_model
     return model_map
+def _publish_refresh(bus: Any) -> None:
+    if bus is not None:
+        bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
 def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None, *, bus=None) -> None:
     @router.get("/executor-detection")
-    def detection(request: Request):
-        result = detect_local()
-        try:
-            require_control_host(request, settings)
-        except HTTPException:
-            can_manage = False
-        else:
-            can_manage = local_worker is not None and catalog is not None
-        for name in result:
-            result[name]["managed_setup"] = can_manage
+    def detection(request: Request, include_acp: bool = False):
+        result = detect_local(include_acp=include_acp)
+        try: require_control_host(request, settings); can_manage = local_worker is not None and catalog is not None
+        except HTTPException: can_manage = False
+        for name in result: result[name]["managed_setup"] = can_manage
         return result
     @router.get("/executor-profiles", response_model=ProfilesView)
     def get_executor_profiles(include_acp: bool = False) -> dict[str, Any]:
         return _profile_payload(ledger, include_acp=include_acp)
     @router.put("/executor-profiles/{executor_class}", response_model=ProfileView)
     def put_executor_profile(executor_class: str, body: ProfileReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
-        if executor_class not in ALL_EXECUTOR_IDS:
-            raise HTTPException(status_code=404, detail=f"未知工具类：{executor_class}")
-        if not x_command_id.strip():
-            raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
+        if executor_class not in ALL_EXECUTOR_IDS: raise HTTPException(status_code=404, detail=f"未知工具类：{executor_class}")
+        if not x_command_id.strip(): raise HTTPException(status_code=422, detail="缺少 X-Command-Id")
         profile = {**body.model_dump(mode="json"), "updated_at": utcnow().isoformat()}
         ledger.upsert_setting("executor", executor_class, profile)
+        _publish_refresh(bus)
         return profile
     @router.post("/executor-local-setup", response_model=LocalSetupResult)
     def executor_local_setup( request: Request, body: LocalSetupReq, x_command_id: str = Header(default=""), ) -> dict[str, Any]:
         require_control_host(request, settings)
-        if local_worker is None or catalog is None:
-            raise HTTPException(status_code=403, detail="此控制服务不能托管本机工作机。")
-        if not x_command_id.strip() or len(x_command_id) > 128:
-            raise HTTPException(status_code=422, detail="缺少有效的 X-Command-Id")
+        if local_worker is None or catalog is None: raise HTTPException(status_code=403, detail="此控制服务不能托管本机工作机。")
+        if not x_command_id.strip() or len(x_command_id) > 128: raise HTTPException(status_code=422, detail="缺少有效的 X-Command-Id")
         from pivot_app.local_worker import SUPPORTED_LOCAL_CLASSES
         requested = list(dict.fromkeys(body.classes))
-        if any(cls not in SUPPORTED_LOCAL_CLASSES for cls in requested):
-            raise HTTPException(status_code=422, detail="包含不支持的本机工具类型。")
+        if any(cls not in SUPPORTED_LOCAL_CLASSES for cls in requested): raise HTTPException(status_code=422, detail="包含不支持的本机工具类型。")
         model_map = _resolve_local_setup_models(ledger, requested)
-        if model_map is None:
-            return local_worker.result("failed", classes=requested, error="PROFILE_NOT_READY")
+        if model_map is None: return local_worker.result("failed", classes=requested, error="PROFILE_NOT_READY")
         first_model = next((model_map[cls] for cls in requested if cls != "cursor" and model_map.get(cls)), "")
         return local_worker.apply( ledger, settings, catalog, first_model, _mint_local_enrollment,
             classes=requested, models=model_map, install_if_missing=body.install_if_missing, )
     @router.post("/executors/auto-configure")
     def auto_configure(body: AutoConfigureReq | None = None) -> dict[str, Any]:
-        if settings is not None and getattr(settings, "cloud_restricted", False):
-            raise HTTPException(status_code=403, detail="受限云端不支持自动配置执行器。")
+        if settings is not None and getattr(settings, "cloud_restricted", False): raise HTTPException(status_code=403, detail="受限云端不支持自动配置执行器。")
         req = body or AutoConfigureReq()
         return auto_configure_environment(ledger, settings, catalog, include_worktree=req.include_worktree, prefer_flash_main=req.prefer_flash_main, bus=bus)
     @router.get("/executors/routing")
@@ -166,12 +160,11 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         return read_routing_policy(ledger)
     @router.put("/executors/routing")
     def put_routing(body: RoutingReq) -> dict[str, Any]:
-        if settings is not None and getattr(settings, "cloud_restricted", False):
-            raise HTTPException(status_code=403, detail="受限云端不支持修改调度策略。")
-        try:
-            return save_routing_policy(ledger, default_executor=body.default_executor, priority=body.priority)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
+        if settings is not None and getattr(settings, "cloud_restricted", False): raise HTTPException(status_code=403, detail="受限云端不支持修改调度策略。")
+        try: saved = save_routing_policy(ledger, default_executor=body.default_executor, priority=body.priority)
+        except ValueError as exc: raise HTTPException(status_code=422, detail=str(exc))
+        _publish_refresh(bus)
+        return saved
 def _register_join_code_routes(router: APIRouter, ledger: Ledger) -> None:
     @router.post("/join-codes", response_model=JoinCodeCreated)
     def create_join_code(req: JoinCodeReq, request: Request) -> dict[str, Any]:

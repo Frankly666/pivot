@@ -289,4 +289,72 @@ def test_auto_configure_marks_unauthenticated_cursor_needs_auth_and_publishes_re
     assert len(refreshed) == 1
 
 
+def test_worker_claim_pause_profile_and_detection_realtime_sync(database, tmp_path):
+    from pathlib import Path
+    from unittest.mock import patch
+    from pivot_app import AppSettings, local_worker
+    from pivot_app.api import executors as executors_api
+    from tests.test_worker import _TestClientAdapter
+
+    root = Path(__file__).resolve().parents[1]
+    settings = replace(AppSettings.from_env(root_dir=root, database_url=database), use_fake_router=True)
+    app = create_app(settings)
+    with TestClient(app) as cli:
+        bus = app.state.bus
+        jc = cli.post("/api/v1/admin/join-codes", json={"ttl_s": 300, "uses": 2}, headers={"X-Admin-Token": settings.admin_token}).json()["join_code"]
+        adapter = _TestClientAdapter(cli)
+
+        def refresh_count(since: int) -> int:
+            return sum(1 for e in bus.after(since, channel="web", session_id="user:primary")
+                       if e.event == "runtime" and e.data.get("workers_refresh") is True)
+
+        c0 = bus.cursor
+        wid, sec = adapter.enroll(jc, "sync-worker", {"os": "linux"}, 1)
+        signed = _TestClientAdapter(cli, wid, sec)
+        assert refresh_count(c0) == 1
+
+        c1 = bus.cursor
+        signed.claim(1, {"os": "linux"}, [{"name": "claude-code", "version": "2.1.358"}])
+        assert refresh_count(c1) == 1
+
+        c2 = bus.cursor
+        signed.claim(1, {"os": "linux"}, [{"name": "claude-code", "version": "2.1.358"}])
+        assert refresh_count(c2) == 0
+
+        c3 = bus.cursor
+        signed.claim(1, {"os": "linux"}, [{"name": "claude-code", "version": "2.1.358"}, {"name": "pi", "version": "0.73.1"}])
+        assert refresh_count(c3) == 1
+
+        c4 = bus.cursor
+        cli.put(
+            f"{API}/executor-profiles/codex",
+            headers={"X-Command-Id": "cmd_sync_1"},
+            json={
+                "model": "workbuddy/hy4std", "fallback_model": "workbuddy/hy4flash",
+                "allowed_access": ["readonly"], "max_concurrent": 1, "timeout_s": 900,
+                "effort": "low", "heartbeat_interval_s": 5, "enabled": True,
+            },
+        ).raise_for_status()
+        assert refresh_count(c4) == 1
+
+        c5 = bus.cursor
+        cli.post(f"{API}/workers/{wid}/pause").raise_for_status()
+        assert refresh_count(c5) == 1
+
+        c6 = bus.cursor
+        cli.post(f"{API}/workers/{wid}/resume").raise_for_status()
+        assert refresh_count(c6) == 1
+
+        with patch.object(local_worker, "_find_cli", lambda name: "/srv/workspace/.local/bin/cursor-agent" if name == "cursor" else None), \
+             patch.object(executors_api, "cli_login_ready", lambda eid, _bin: False if eid == "cursor" else True):
+            det = cli.get(f"{API}/executor-detection?include_acp=true")
+        assert det.status_code == 200
+        payload = det.json()
+        assert payload["cursor"]["installed"] is True
+        assert payload["cursor"]["login_required"] is True
+        assert payload["codex"]["login_required"] is False
+        assert "gemini" in payload and payload["gemini"]["login_required"] is False
+
+
+
 

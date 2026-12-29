@@ -279,6 +279,11 @@
     background: var(--p2-hover, var(--chat-hover));
     border-color: var(--p2-field-edge, var(--chat-line));
   }
+  .orca-transcript[data-native-chat-root] .pivot-welcome__card:hover:not(:disabled) .p2-mode-badge {
+    background: var(--p2-surface);
+    border-color: var(--p2-field-edge, var(--chat-line));
+    color: var(--chat-ink);
+  }
 }
 .orca-transcript[data-native-chat-root] .pivot-welcome__card:disabled { opacity: 0.55; cursor: not-allowed; }
 .orca-transcript[data-native-chat-root] .pivot-welcome__card-copy { display: grid; gap: 2px; min-width: 0; }

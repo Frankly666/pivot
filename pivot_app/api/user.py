@@ -225,17 +225,23 @@ def _workbench_response(request: Request, catalog: ModelCatalog) -> Response:
     for name, value, max_age in sessions:
         response.set_cookie(name, value, path="/magpie/", max_age=max_age, secure=secure, httponly=True, samesite="lax")
     return response
-def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger) -> None:
+def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger, bus: EventBus | None = None) -> None:
     @router.get("/workers", response_model=list[WorkerView])
     def get_workers() -> list[dict[str, Any]]:
         with ledger.readonly() as db:
             return list_workers(db)
     @router.post("/workers/{worker_id}/pause", response_model=WorkerPauseResult)
     def pause_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, True)
+        res = ledger.set_worker_paused(worker_id, True)
+        if bus is not None:
+            bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        return res
     @router.post("/workers/{worker_id}/resume", response_model=WorkerPauseResult)
     def resume_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, False)
+        res = ledger.set_worker_paused(worker_id, False)
+        if bus is not None:
+            bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        return res
     async def proxy_channel(name: str, subpath: str, request: Request) -> Response:
         with ledger.readonly() as db:
             row = db.get(S.Setting, ("channel", name))
@@ -287,7 +293,7 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
         if _cloud_restricted(settings) and "model" in body.model_fields_set:
             raise HTTPException(403, "请在云端设置中验证模型")
         return _update_settings(ledger, bus, settings, catalog, body, cid)
-    _register_worker_and_channel_routes(router, ledger)
+    _register_worker_and_channel_routes(router, ledger, bus)
 def make_user_router( ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
     catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None, *, include_builtin_features: bool = True, host: Any | None = None,
 ) -> APIRouter:
