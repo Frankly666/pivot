@@ -243,7 +243,7 @@ function OrderDialog({ items, preview, order, local, close, change, apply }: Ord
   function shift(from: number, to: number) {
     change(moveSlot(order, items.map(item => item.id), from, to))
   }
-  const drag = useRailDrag(shift)
+  const drag = useRailDrag(shift, { longPressMs: 120, moveThresholdPx: 4 })
   return <Dialog.Root open onOpenChange={open => { if (!open) close() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="nav-order-backdrop" />

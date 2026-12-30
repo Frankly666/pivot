@@ -1,5 +1,6 @@
 .craft-foil-card { --foil-rx: 0deg; --foil-ry: 0deg; --foil-lx: 50%; --foil-ly: 50%; position: relative; min-height: 238px; perspective: 900px; color: var(--p2-ink); cursor: pointer; }
-.craft-foil-card__inner { position: relative; min-height: inherit; transform: rotateX(var(--foil-rx)) rotateY(var(--foil-ry)); transform-style: preserve-3d; transition: transform 380ms cubic-bezier(0.32, 0.72, 0, 1); }
+.craft-foil-card__inner { position: relative; min-height: inherit; transform: rotateX(var(--foil-rx)) rotateY(var(--foil-ry)); transform-style: preserve-3d; will-change: transform; transition: transform 380ms cubic-bezier(0.32, 0.72, 0, 1); }
+.craft-foil-card[data-tilting='true']:not([data-flipping='true']) .craft-foil-card__inner { transition: transform 48ms linear; }
 .craft-foil-card[data-flipped='true'] .craft-foil-card__inner { transform: rotateX(var(--foil-rx)) rotateY(calc(180deg + var(--foil-ry))); }
 .craft-foil-card__face { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 20px; border: 1px solid var(--p2-card-edge); border-radius: 16px; background: var(--p2-surface); box-shadow: var(--p2-card-shadow, var(--p2-popup-shadow)); backface-visibility: hidden; transform-style: preserve-3d; }
 .craft-foil-card__front { isolation: isolate; background: color-mix(in srgb, var(--p2-surface) 88%, var(--p2-ink)); }

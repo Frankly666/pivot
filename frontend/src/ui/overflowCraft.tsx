@@ -124,7 +124,9 @@ export function useScrollFade(
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    let rafId = 0
     const sync = () => {
+      rafId = 0
       const hasStart = axis === 'x' ? el.scrollLeft > 2 : el.scrollTop > 2
       const hasEnd = axis === 'x'
         ? el.scrollLeft + el.clientWidth < el.scrollWidth - 2
@@ -132,12 +134,17 @@ export function useScrollFade(
       el.dataset.fadeStart = hasStart ? 'true' : 'false'
       el.dataset.fadeEnd = hasEnd ? 'true' : 'false'
     }
+    const schedule = () => {
+      if (rafId) return
+      rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(sync) : (sync(), 0)
+    }
     sync()
-    el.addEventListener('scroll', sync, { passive: true })
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
+    el.addEventListener('scroll', schedule, { passive: true })
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null
     ro?.observe(el)
     return () => {
-      el.removeEventListener('scroll', sync)
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+      el.removeEventListener('scroll', schedule)
       ro?.disconnect()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -185,17 +192,24 @@ export function useVerticalScrollFade<T extends HTMLElement = HTMLElement>(
   useEffect(() => {
     const element = ref.current
     if (!element) return
+    let rafId = 0
     const sync = () => {
+      rafId = 0
       const { canScrollUp, canScrollDown, overflow } = computeVerticalScrollFadeState(element.scrollTop, element.clientHeight, element.scrollHeight)
       setState(previous => previous.canScrollUp === canScrollUp && previous.canScrollDown === canScrollDown && previous.overflow === overflow
         ? previous : { canScrollUp, canScrollDown, overflow })
     }
+    const schedule = () => {
+      if (rafId) return
+      rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(sync) : (sync(), 0)
+    }
     sync()
-    element.addEventListener('scroll', sync, { passive: true })
-    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
+    element.addEventListener('scroll', schedule, { passive: true })
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null
     resize?.observe(element)
     return () => {
-      element.removeEventListener('scroll', sync)
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+      element.removeEventListener('scroll', schedule)
       resize?.disconnect()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

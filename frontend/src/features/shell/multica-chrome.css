@@ -9,18 +9,20 @@
   font-size: 14px;
   line-height: 1.45;
   transition:
-    width 580ms cubic-bezier(0.32, 0.72, 0, 1),
-    border-color 580ms cubic-bezier(0.32, 0.72, 0, 1);
+    width 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 380ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .sa41-shell[data-pivot-shell] .mc-panel__inner {
+  contain: layout style;
+  will-change: transform, opacity;
   transition:
-    transform 580ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .sa41-shell[data-pivot-shell] .mc-panel[data-state='collapsed'] .mc-panel__inner {
   transition:
-    transform 580ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .sa41-shell[data-pivot-shell] .mc-panel__header {
@@ -42,6 +44,7 @@
 .sa41-shell[data-pivot-shell] .mc-panel__header .mc-work-options { margin-inline-start: 0; }
 .sa41-shell[data-pivot-shell] .mc-panel__body {
   padding: 10px 8px 16px;
+  contain: layout style;
 }
 
 /* Plane 2026 borderless tonal search entry with a crisp shortcut hint. */

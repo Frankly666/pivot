@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { aperture, continuityEase, prefersStill, travelLabel } from './continuity'
 
-const menuEase = { duration: 480, easing: continuityEase }
+const menuEase = { duration: 260, easing: continuityEase }
 const running = new WeakMap<HTMLElement,Animation>()
 const activeOptions = new WeakMap<HTMLElement, HTMLElement>()
 function reveal(panel: HTMLElement, anchor: HTMLElement, search: boolean) {
@@ -12,23 +12,23 @@ function reveal(panel: HTMLElement, anchor: HTMLElement, search: boolean) {
   const align = b.y < a.y && !search ? 1 : 0
   panel.style.willChange = 'transform, clip-path'
   const opening = panel.animate([aperture(a,b,Math.min(a.height/2,13),base,align),aperture(b,b,14,base)],
-    {...menuEase,duration:search ? 500 : 480})
+    {...menuEase,duration:search ? 280 : 260})
   const clearWillChange = () => { panel.style.removeProperty('will-change') }
   opening.onfinish = clearWillChange
   running.set(panel,opening)
   if (search) {
     const title = anchor.closest('.mission-stage')?.querySelector<HTMLElement>('.mc-page-header__title')
-    const lift = title?.animate([{opacity:1,translate:'0 0'},{opacity:0,translate:'0 -24px'}],{duration:250,easing:continuityEase,fill:'both'})
+    const lift = title?.animate([{opacity:1,translate:'0 0'},{opacity:0,translate:'0 -24px'}],{duration:200,easing:continuityEase,fill:'both'})
     return () => {
       opening.cancel()
       clearWillChange()
       lift?.cancel()
-      if (!prefersStill()) title?.animate([{opacity:0,translate:'0 -24px'},{opacity:1,translate:'0 0'}],{duration:310,easing:continuityEase})
+      if (!prefersStill()) title?.animate([{opacity:0,translate:'0 -24px'},{opacity:1,translate:'0 0'}],{duration:240,easing:continuityEase})
     }
   }
   const items = panel.querySelectorAll<HTMLElement>('[role=option], [role=menuitemradio], .mc-display__foot, .mc-display__action')
   items.forEach((el,i)=>el.animate([{opacity:0,translate:'0 6px'},{opacity:1,translate:'0 0'}],
-    {duration:275,delay:48+24*i,fill:'backwards',easing:continuityEase}))
+    {duration:210,delay:28+16*i,fill:'backwards',easing:continuityEase}))
   return () => { opening.cancel(); clearWillChange() }
 }
 
@@ -49,7 +49,7 @@ function fold(panel: HTMLElement, anchor: HTMLElement) {
   // Strict mode may replay a ref without removing the actual popup.
   queueMicrotask(() => { if (panel.isConnected) copy.remove() })
   const exit = copy.animate([aperture(b,b,14),{...aperture(a,b,11,'',b.y<a.y ? 1 : 0),opacity:0.15}],
-    {duration:245,easing:continuityEase,fill:'both'})
+    {duration:180,easing:continuityEase,fill:'both'})
   exit.oncancel = exit.onfinish = () => copy.remove()
 }
 
@@ -78,9 +78,9 @@ export function useViewTitle(title: string) {
     if (!stage || !target?.animate || prefersStill()) return
     const from = stage.querySelector<HTMLElement>('[aria-current=page] > .mc-row__label')
     const board = stage.querySelector<HTMLElement>('.mission-page > .scroll')
-    const content = board?.animate([{opacity:0.62,translate:'16px 0'},{opacity:1,translate:'0 0'}],{duration:580,easing:continuityEase})
+    const content = board?.animate([{opacity:0.62,translate:'16px 0'},{opacity:1,translate:'0 0'}],{duration:300,easing:continuityEase})
     const release = from?.offsetWidth && from.textContent === target.textContent
-      ? travelLabel(from,target,580)
+      ? travelLabel(from,target,300)
       : () => {}
     if (!from?.offsetWidth || from.textContent !== target.textContent) target.animate([{opacity:0,translate:'0 12px'},{opacity:1,translate:'0 0'}],menuEase)
     return () => {content?.cancel();release()}
@@ -116,6 +116,6 @@ export function toggleDraft(menu: HTMLDetailsElement) {
   running.get(panel)?.cancel()
   if (menu.open) {
     reveal(panel,anchor,false)
-    Array.from(panel.children).forEach((el,i) => el.animate([{opacity:0},{opacity:1}],{...menuEase,duration:280,delay:48+24*i,fill:'backwards'}))
+    Array.from(panel.children).forEach((el,i) => el.animate([{opacity:0},{opacity:1}],{...menuEase,duration:220,delay:28+16*i,fill:'backwards'}))
   }
 }

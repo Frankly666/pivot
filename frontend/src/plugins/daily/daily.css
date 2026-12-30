@@ -20,7 +20,6 @@
   background: var(--p2-tray, var(--p2-sidebar, var(--p2-subtle)));
   color: var(--p2-ink);
   overflow: hidden;
-  transition: width 580ms cubic-bezier(0.32, 0.72, 0, 1), border-color 580ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .daily-history__top {
@@ -181,8 +180,7 @@
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: padding-right 120ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
-    color 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+  transition: color 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
 .daily-history .daily-thread:active { transform: scale(0.985); }
@@ -579,19 +577,33 @@
 }
 
 .daily-history-host {
+  --daily-history-w: clamp(228px, 17.5vw, 264px);
   position: relative;
   display: flex;
   flex: none;
-  width: clamp(228px, 17.5vw, 264px);
+  width: var(--daily-history-w);
   min-height: 0;
   overflow: hidden;
-  transition: width 580ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: width 380ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .daily-history-host > .daily-history {
-  width: 100%;
+  width: var(--daily-history-w);
+  min-width: var(--daily-history-w);
   height: 100%;
+  flex: none;
+  contain: layout style;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 380ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .daily-history-host.is-collapsed { width: 0; }
+.daily-history-host.is-collapsed > .daily-history {
+  transform: translate3d(-18px, 0, 0);
+  opacity: 0;
+}
 .daily-thread .p2-overflow-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -1578,9 +1590,10 @@
   animation: none !important;
   transition: none !important;
 }
-@media (prefers-reduced-motion: reduce) { .daily-history, .daily-history-host { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .daily-history, .daily-history-host, .daily-history-host > .daily-history { transition: none; } }
 :root[data-reduced-motion='true'] .daily-history,
-:root[data-reduced-motion='true'] .daily-history-host { transition: none; }
+:root[data-reduced-motion='true'] .daily-history-host,
+:root[data-reduced-motion='true'] .daily-history-host > .daily-history { transition: none; }
 
 /* Codex-style mode picker, starter chips, config traces and approval cards. */
 .daily-welcome-wrap {

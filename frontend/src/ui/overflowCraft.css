@@ -156,15 +156,12 @@
 @keyframes p2-stream-blur-in {
   0% {
     opacity: 0.28;
-    filter: blur(2.4px);
   }
   58% {
-    filter: blur(0px);
     opacity: 0.86;
   }
   100% {
     opacity: 1;
-    filter: blur(0px);
   }
 }
 

@@ -1,13 +1,52 @@
-import { createElement, Fragment } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { computeRippleDelay, computeRippleNudge } from '../src/registry/useRailDrag'
+import { computeRippleDelay, computeRippleNudge, useRailDrag } from '../src/registry/useRailDrag'
 import { computeVerticalScrollFadeState } from '../src/ui/overflowCraft'
 import { shouldAutoCollapseDailySidebar, shouldAutoCollapseWorkPanel } from '../src/features/shell/sidebarAutoCollapse'
 import { CraftToastHost } from '../src/ui/CraftToast'
 import { DailyHistorySidebar } from '../src/plugins/daily/DailyHistorySidebar'
 import { useDailyThreads } from '../src/entities/conversation/useDailyThreads'
 import type { KernelTransport } from '../src/lib/transport'
-import { fire, mount } from './interactionHarness'
+import { fire, mount, type FakeEvent } from './interactionHarness'
+
+function RailDragHarness({ onCommit, longPressMs = 240, onRef }: {
+  onCommit: (from: number, to: number) => void
+  longPressMs?: number
+  onRef?: (api: { suppressClick: { current: boolean } }) => void
+}) {
+  const drag = useRailDrag(onCommit, { longPressMs, moveThresholdPx: 6 })
+  onRef?.({ suppressClick: drag.suppressClick })
+  return createElement('div', { 'data-order-list': '' },
+    [0, 1, 2].map(index => createElement('button', {
+      key: index,
+      type: 'button',
+      'data-order-slot': String(index),
+      ...drag.position(index),
+      ...drag.handle(index),
+    }, `Item ${index}`)),
+  )
+}
+
+function stubListRects(list: { scrollTop?: number; getBoundingClientRect?: () => unknown; querySelectorAll: (sel: string) => unknown[] }) {
+  Object.assign(list, {
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 0, bottom: 160, left: 0, right: 56, width: 56, height: 160 }),
+  })
+  list.querySelectorAll('[data-order-slot]').forEach((slot, index) => {
+    const top = index * 44
+    Object.assign(slot as object, {
+      closest: (selector: string) => (selector === '[data-order-list]' ? list : null),
+      getBoundingClientRect: () => ({ top, bottom: top + 40, left: 0, right: 56, width: 56, height: 40 }),
+      setPointerCapture: vi.fn(),
+      style: { transform: '', removeProperty: vi.fn() },
+    })
+  })
+  Object.assign(list, {
+    classList: { contains: () => false },
+  })
+}
+
+const ptr = (init: Record<string, unknown>) => init as Partial<FakeEvent>
 
 function DailyArchiveHarness({ transport }: { transport: KernelTransport }) {
   const state = useDailyThreads(transport, 't1', vi.fn(), false)
@@ -60,6 +99,46 @@ describe('UI craft shell expansion', () => {
       await fire(view.host.querySelector('.craft-toast__undo')!, 'click')
       expect(updateDailyThread).toHaveBeenNthCalledWith(1, 't1', { archived: true })
       expect(updateDailyThread).toHaveBeenNthCalledWith(2, 't1', { archived: false })
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('keeps quick clicks clean, lifts on long-press without drop line, and commits on drag', async () => {
+    const onCommit = vi.fn()
+    let api!: { suppressClick: { current: boolean } }
+    const view = await mount(createElement(RailDragHarness, { onCommit, longPressMs: 60, onRef: next => { api = next } }), { settle: false })
+    try {
+      const list = view.host.querySelector('[data-order-list]')!
+      stubListRects(list)
+      const first = list.querySelector('[data-order-slot="0"]')!
+
+      // 1. Quick click (< longPressMs, < 6px): no lift, no drop line, suppressClick stays false
+      await act(async () => { first.dispatch('pointerdown', ptr({ button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 20 })) })
+      expect(first.getAttribute('data-lifted')).toBeNull()
+      expect(list.querySelector('[data-rail-drop-line]')).toBeNull()
+      await act(async () => { first.dispatch('pointerup', ptr({ pointerId: 1, clientX: 21, clientY: 22 })) })
+      expect(api.suppressClick.current).toBe(false)
+      expect(onCommit).not.toHaveBeenCalled()
+
+      // 2. Stationary long-press: lifts & suppresses click, but keeps drop line hidden until slot changes
+      await act(async () => { first.dispatch('pointerdown', ptr({ button: 0, isPrimary: true, pointerId: 2, clientX: 20, clientY: 20 })) })
+      expect(first.getAttribute('data-lifted')).toBeNull()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 90)) })
+      expect(first.getAttribute('data-lifted')).toBeTruthy()
+      expect(api.suppressClick.current).toBe(true)
+      expect(list.querySelector('[data-rail-drop-line]')).toBeNull()
+      await act(async () => { first.dispatch('pointerup', ptr({ pointerId: 2, clientX: 20, clientY: 20 })) })
+      expect(first.getAttribute('data-lifted')).toBeNull()
+      expect(onCommit).not.toHaveBeenCalled()
+
+      // 3. Drag >= 6px to slot 2: lifts, paints drop line, commits reorder on release
+      await act(async () => { first.dispatch('pointerdown', ptr({ button: 0, isPrimary: true, pointerId: 3, clientX: 20, clientY: 20 })) })
+      await act(async () => { first.dispatch('pointermove', ptr({ pointerId: 3, clientX: 20, clientY: 110 })) })
+      expect(first.getAttribute('data-lifted')).toBeTruthy()
+      expect(list.querySelector('[data-rail-drop-line]')).toBeTruthy()
+      await act(async () => { first.dispatch('pointerup', ptr({ pointerId: 3, clientX: 20, clientY: 110 })) })
+      expect(onCommit).toHaveBeenCalledWith(0, 2)
     } finally {
       view.unmount()
     }
