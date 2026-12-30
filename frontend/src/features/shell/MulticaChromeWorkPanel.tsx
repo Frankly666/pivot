@@ -1,10 +1,11 @@
-import { memo, useCallback, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { ChevronDown, FolderKanban, PanelLeftClose, Search, X } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import type { MissionFilter } from '../../lib/missionCounts'
 import type { MissionProjection } from '../mission/missionProjection'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
+import { useVerticalScrollFade, VerticalScrollCue } from '../../ui/overflowCraft'
 import { QuickDispatch } from '../mission/QuickDispatch'
 import { requestGlobalDispatch } from '../mission/globalDispatch'
 import { searchShortcutLabel } from './shellModel'
@@ -60,6 +61,8 @@ export const WorkPanel = memo(function WorkPanel({
   const [projectsOpen, setProjectsOpen] = useState(true)
   const [expandedProject, setExpandedProject] = useState<string | null>(null)
   const projects = workProjects(items)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const bodyFade = useVerticalScrollFade(bodyRef, [items.length, projects.length, viewsOpen, projectsOpen, expandedProject])
   const toggleProject = useCallback((id: string) => setExpandedProject((current) => current === id ? null : id), [])
   const shortcut = searchShortcutLabel()
   const isCollapsed = collapsed && !mobileOpen
@@ -82,7 +85,7 @@ export const WorkPanel = memo(function WorkPanel({
         )}
         {mobileOpen && <button type="button" autoFocus className="mobile-board-control mc-panel__close" data-guide="close-panel" aria-label="关闭工作面板" onClick={onCloseMobile}><X size={20} /></button>}
       </header>
-      <div className="mc-panel__body" data-mc="panel-body">
+      <div ref={bodyFade.ref} className="mc-panel__body p2-scroll-fade-v" data-mc="panel-body" {...bodyFade.dataAttrs}>
         {onOpenSearch && <button type="button" className="mc-row mc-panel__search" data-work-search
           aria-keyshortcuts="Meta+K Control+K" title={`搜索任务 ${shortcut}`}
           onClick={event => onOpenSearch(event.currentTarget)}>
@@ -161,6 +164,7 @@ export const WorkPanel = memo(function WorkPanel({
         </section>
         ) : null}
       </div>
+      <VerticalScrollCue {...bodyFade} className="mc-panel__scroll-cue" />
       {onSendMessage && <footer className="mc-panel__footer">
         <QuickDispatch connected={!!connected} initialLoading={initialLoading} send={onSendMessage}
           onExpand={onOpenDispatch} onSent={() => { onCloseMobile?.(); requestGlobalDispatch() }} />

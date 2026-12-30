@@ -10,6 +10,7 @@ import { actions, controls, requestId, ruleLabel, scheduleError, states, watches
 import { refreshScheduleUnread } from './useSchedulesUnread'
 import { pushStatusToast } from '../../ui/CraftToast'
 import { useFullTurnSpin } from '../../ui/waitingMotion'
+import { CraftSkeleton } from '../../ui/CraftSkeleton'
 import { animatePillStretch } from '../../ui/glidingPill'
 import ScheduleDialog from './ScheduleDialog'
 import './schedules.css'
@@ -40,8 +41,7 @@ function RunHistory({ api, plan }: { api: KernelTransport; plan: SchedulePlan })
   const active = useRef<AbortController | null>(null)
   const load = useCallback(async (before?: string) => {
     if (active.current) return
-    const req = new AbortController(); active.current = req
-    setBusy(true); setError('')
+    const req = new AbortController(); active.current = req; setBusy(true); setError('')
     const timer = window.setTimeout(() => req.abort(), 15000)
     try {
       const data = await api.scheduleRuns(plan.id, req.signal, before)
@@ -51,33 +51,20 @@ function RunHistory({ api, plan }: { api: KernelTransport; plan: SchedulePlan })
     finally { clearTimeout(timer); if (active.current === req) { active.current = null; setBusy(false) } }
   }, [api, plan.id])
   useEffect(() => { void load(); return () => { active.current?.abort(); active.current = null } }, [load])
-  const zone = plan.draft.timezone
-  return <section className="sc-runs" data-schedule-runs="" aria-label="运行历史" aria-busy={busy}>
-    <h3><History size={16} aria-hidden />运行历史</h3>
-    {runs.map(r => <div className="sc-run" key={r.id} data-run={r.status}>
-      <div className="sc-run__head">
-        {r.status !== 'reminded' && <><StatusDot tone={runTone(r.status)}><strong>{result[r.status]}</strong></StatusDot> · </>}
-        {r.trigger === 'manual' ? '手动' : '定时'} · {r.notified ? '已发站内提醒' : '未发送提醒'}
-      </div>
-      <div className="sc-run__times">
-        <time dateTime={r.ran_at}>记录于 {when(r.ran_at, zone)}</time>
-        {(r.trigger === 'scheduled' || r.status === 'skipped') && when(r.scheduled_at, zone) !== when(r.ran_at, zone) &&
-          <time dateTime={r.scheduled_at}>原定 {when(r.scheduled_at, zone)}</time>}
-      </div>
+  const zone = plan.draft.timezone; return <section className="sc-runs" data-schedule-runs="" aria-label="运行历史" aria-busy={busy}>
+    <h3><History size={16} aria-hidden />运行历史</h3>{runs.map(r => <div className="sc-run" key={r.id} data-run={r.status}>
+      <div className="sc-run__head">{r.status !== 'reminded' && <><StatusDot tone={runTone(r.status)}><strong>{result[r.status]}</strong></StatusDot> · </>}{r.trigger === 'manual' ? '手动' : '定时'} · {r.notified ? '已发站内提醒' : '未发送提醒'}</div>
+      <div className="sc-run__times"><time dateTime={r.ran_at}>记录于 {when(r.ran_at, zone)}</time>{(r.trigger === 'scheduled' || r.status === 'skipped') && when(r.scheduled_at, zone) !== when(r.ran_at, zone) && <time dateTime={r.scheduled_at}>原定 {when(r.scheduled_at, zone)}</time>}</div>
       <p>{r.summary}</p>
       {r.task_ids.length > 0 && <small>关联任务：{r.task_ids.join('、')}</small>}
     </div>)}
-    {error && !runs.length && <PluginState compact variant="error" title="运行历史读取失败" description={error}
-      onRetry={() => void load()} retryLabel="重试" />}
-    {error && runs.length > 0 && <PageNotice tone="danger" role="alert"
-      action={<button type="button" className="p2p-btn" disabled={busy} onClick={() => void load(runs.at(-1)?.id)}>重试</button>}>
+    {error && !runs.length && <PluginState compact variant="error" title="运行历史读取失败" description={error} onRetry={() => void load()} retryLabel="重试" />}
+    {error && runs.length > 0 && <PageNotice tone="danger" role="alert" action={<button type="button" className="p2p-btn" disabled={busy} onClick={() => void load(runs.at(-1)?.id)}>重试</button>}>
       {error}
     </PageNotice>}
-    {!busy && !error && !runs.length && <PluginState compact variant="empty" title="还没有运行记录"
-      description="计划运行后会在这里显示结果。" />}
+    {!busy && !error && !runs.length && <PluginState compact variant="empty" title="还没有运行记录" description="计划运行后会在这里显示结果。" />}
     {busy && <p role="status" className="sc-runs__loading"><Loader2 className="p2p-spin" size={16} aria-hidden />正在读取…</p>}
-    {!busy && !error && more && runs.length > 0 && <button type="button" className="p2p-btn sc-runs__more"
-      onClick={() => void load(runs.at(-1)?.id)}>更早记录</button>}
+    {!busy && !error && more && runs.length > 0 && <button type="button" className="p2p-btn sc-runs__more" onClick={() => void load(runs.at(-1)?.id)}>更早记录</button>}
   </section>
 }
 
@@ -189,11 +176,8 @@ export default function Schedules({ view, transport: injectedTransport }: Screen
     if (filter === 'unread' ? !p.unread_count : filter === 'current' ? p.state === 'archived' : p.state !== filter) return false
     return [p.draft.title, p.draft.body, p.draft.repo, p.draft.task_id].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   }).sort((a, b) => rank(a) - rank(b) || (a.next_run_at || '~').localeCompare(b.next_run_at || '~'))
-  const unread = plans?.reduce((n, p) => n + p.unread_count, 0)
-  const locked = write || !!pending
-  const offline = view.connected === false
-  const emptyTitle = query ? '没有匹配的计划' : filter === 'unread' ? '没有未读通知'
-    : filter === 'archived' ? '没有已归档的计划' : filter === 'paused' ? '没有暂停中的计划' : '还没有定时计划'
+  const unread = plans?.reduce((n, p) => n + p.unread_count, 0); const locked = write || !!pending
+  const offline = view.connected === false; const emptyTitle = query ? '没有匹配的计划' : filter === 'unread' ? '没有未读通知' : filter === 'archived' ? '没有已归档的计划' : filter === 'paused' ? '没有暂停中的计划' : '还没有定时计划'
   return <PluginPage className="sc-ui sc-page" data-schedules="" icon={Clock3} title="定时任务"
     description="到点提醒你，或留意任务变化。只发站内通知，不派发任务。"
     actions={<>
@@ -241,7 +225,7 @@ export default function Schedules({ view, transport: injectedTransport }: Screen
       {!plans && error && <PluginState variant={offline ? 'offline' : 'error'}
         title={offline ? '控制面连接已断开' : '定时计划读取失败'} description={error}
         onRetry={() => { setNote(''); void refresh() }} retryLabel="重试" />}
-      {!plans && !error && <PluginState variant="loading" compact title="正在读取计划…" />}
+      {!plans && !error && <CraftSkeleton loading={loading} variant="rows" count={5} />}
       {plans && !error && !matching.length && <PluginState variant="empty" icon={Clock3} title={emptyTitle}
         description={query ? '换个关键词，或清空搜索查看全部计划。' : filter === 'unread' ? '有新通知时会显示在这里。'
           : filter === 'archived' ? '归档后的计划会保留在这里。' : filter === 'paused' ? '暂停中的计划会显示在这里。'
@@ -259,7 +243,7 @@ export default function Schedules({ view, transport: injectedTransport }: Screen
         const stateTone: StatusTone = plan.state === 'active' ? 'ok' : plan.state === 'paused' ? 'wait' : 'neutral'
         return <Fragment key={plan.id}>
           {first && section >= 0 && <h2 className="sc-section">{sections[section]}</h2>}
-          <article className="sc-card" data-schedule-id={plan.id} data-state={plan.state}
+          <article className="sc-card craft-stagger-item" style={{ '--sk-index': index } as React.CSSProperties} data-schedule-id={plan.id} data-state={plan.state}
             data-first={first || undefined} data-last={end || undefined}>
           <button type="button" className="sc-row" ref={isOpen ? disclosure : undefined} aria-expanded={isOpen}
             disabled={locked} onClick={() => { expand(isOpen ? '' : plan.id); setNote('') }}>

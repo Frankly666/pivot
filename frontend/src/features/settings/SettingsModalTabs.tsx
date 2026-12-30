@@ -4,6 +4,7 @@ import { CraftSelect } from '../../ui/CraftSelect'
 import type { SettingsEntry } from '../../registry/plugins'
 import { preloadSettingsPane } from '../../registry/plugins'
 import { settingsGroups, type SearchHit } from './settingsModalMeta'
+import { useVerticalScrollFade, VerticalScrollCue } from '../../ui/overflowCraft'
 
 export function SettingsModalTabs({ ordered, activeId, onClose, onOpenPane }: {
   readonly ordered: readonly SettingsEntry[]
@@ -17,12 +18,14 @@ export function SettingsModalTabs({ ordered, activeId, onClose, onOpenPane }: {
   const [activeResult, setActiveResult] = useState(0)
   const searchInput = useRef<HTMLInputElement>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
+  const navRef = useRef<HTMLElement>(null)
   const searchIndex: SearchHit[] = useMemo(() => groups.flatMap(g => g.entries.map(e => ({ id: e.id, title: e.title, group: g.label }))), [groups])
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return [] as SearchHit[]
     return searchIndex.filter(hit => [hit.title, hit.group, hit.id, ordered.find(p => p.id === hit.id)?.keywords].some(part => part?.toLowerCase().includes(q)))
   }, [query, searchIndex, ordered])
+  const navFade = useVerticalScrollFade(navRef, [groups.length, query, results.length])
   useEffect(() => { setActiveResult(0) }, [query])
   useEffect(() => { if (query) document.getElementById(`settings-hit-${activeResult}`)?.scrollIntoView({ block: 'nearest' }) }, [activeResult, query])
   function closeSearch() {
@@ -61,7 +64,7 @@ export function SettingsModalTabs({ ordered, activeId, onClose, onOpenPane }: {
         }} placeholder="搜索设置" aria-label="搜索设置" role="combobox" aria-autocomplete="list" aria-expanded={Boolean(query)} aria-activedescendant={results[activeResult] ? `settings-hit-${activeResult}` : undefined} aria-controls={query ? 'settings-search-results' : undefined} className="settings-page__search-input" />
         {query ? <button type="button" className="settings-page__search-clear" aria-label="清除搜索" onClick={() => setQuery('')}><X size={16} aria-hidden="true" /></button> : null}
       </div></div>
-      <nav className="settings-page__nav-scroll p2-settings__nav-scroll" aria-label="设置">
+      <nav ref={navFade.ref} className="settings-page__nav-scroll p2-settings__nav-scroll p2-scroll-fade-v" aria-label="设置" {...navFade.dataAttrs}>
         {query ? <div className="settings-page__search-results p2-settings__results">
           <p className="settings-page__search-status" role="status">{results.length > 0 ? `${results.length} 条结果` : '无匹配设置'}</p>
           {results.length > 0 ? <ul id="settings-search-results" role="listbox" aria-label="搜索设置">{results.map((hit, position) => <li role="none" key={hit.id}>
@@ -78,6 +81,7 @@ export function SettingsModalTabs({ ordered, activeId, onClose, onOpenPane }: {
           })}</ul>
         </section>)}
       </nav>
+      <VerticalScrollCue {...navFade} className="p2-settings__scroll-cue" />
     </aside>
   )
 }

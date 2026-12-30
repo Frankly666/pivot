@@ -137,7 +137,7 @@
  * Any slack here would be added to the icon→label gap. */
 .col__grip { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: calc(var(--spacing) * 3); height: calc(var(--spacing) * 3); padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ds-muted-foreground); cursor: grab; touch-action: none; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .col__grip:hover, .col__grip[data-focused='true'], .col.is-dragging .col__grip { background: var(--ds-surface-selected); }
-.col__grip:active { cursor: grabbing; }
+.col__grip:active, .board[data-column-dragging='true'] .col__grip { cursor: grabbing; }
 /* The grip is a drag button, so its `cursor: grab` and the button default `text-align: center` reach the
  * status glyph. Live computed svg: text-align start / cursor auto (user-select is already auto). Only the
  * glyph is overridden; the grip keeps cursor: grab and its pointer handlers. */
@@ -244,7 +244,9 @@
   .card-sheet__alternate,
   .pop__row,
   .pivot-btn { transition: none; }
+  .board__drop-line { animation: none; }
 }
+:root[data-reduced-motion='true'] .board__drop-line { animation: none; }
 .card__host { position: relative; width: 320px; max-width: 100%; border-radius: var(--radius-card); overflow: hidden; }
 .card__host[data-sheet-open='true'] { height: 240px; }
 .card__host[data-sheet-open='true'] .card__underlay { position: absolute; inset: 8px; width: 304px; height: 224px; padding: 13px; border-color: var(--hairline); border-radius: var(--radius-card); background: var(--sheet-dim); box-shadow: var(--shadow-card); }

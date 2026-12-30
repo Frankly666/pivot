@@ -20,6 +20,7 @@
   background: var(--p2-tray, var(--p2-sidebar, var(--p2-subtle)));
   color: var(--p2-ink);
   overflow: hidden;
+  transition: width 580ms cubic-bezier(0.32, 0.72, 0, 1), border-color 580ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .daily-history__top {
@@ -101,6 +102,8 @@
   padding: 2px 8px 16px;
   scrollbar-width: none;
 }
+.daily-history { position: relative; }
+.daily-history__scroll-cue { bottom: 10px; }
 .daily-history__scroll::-webkit-scrollbar { display: none; }
 
 .daily-history .daily-new,
@@ -312,7 +315,12 @@
   border-radius: 12px;
   background: var(--p2-floating, var(--p2-surface));
   box-shadow: var(--p2-popup-shadow, var(--shadow-pop));
-  animation: daily-mode-fade 120ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  transform-origin: top left;
+  animation: daily-popover-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes daily-popover-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(.94); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 .daily-thread-menu__item {
   display: flex;
@@ -452,8 +460,8 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 52px;
-  min-height: 52px;
+  height: 48px;
+  min-height: 48px;
   padding: 0 14px 0 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--p2-divider, var(--p2-border)) 72%, transparent);
   background: var(--daily-canvas, var(--p2-sheet, var(--p2-surface)));
@@ -574,11 +582,16 @@
   position: relative;
   display: flex;
   flex: none;
+  width: clamp(228px, 17.5vw, 264px);
   min-height: 0;
+  overflow: hidden;
+  transition: width 580ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .daily-history-host > .daily-history {
+  width: 100%;
   height: 100%;
 }
+.daily-history-host.is-collapsed { width: 0; }
 .daily-thread .p2-overflow-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -1467,7 +1480,7 @@
   .daily-drawer {
     position: fixed;
     inset: var(--pivot-viewport-top, 0px) auto auto 0;
-    width: min(86vw, 350px);
+    width: min(84vw, 340px);
     height: var(--pivot-viewport-height, 100dvh);
     max-width: none;
     max-height: none;
@@ -1541,7 +1554,7 @@
 @media (max-width: 380px) {
   .daily-column { width: calc(100% - 20px); }
   .daily-dock { width: 100%; }
-  .daily-drawer { width: min(88vw, 320px); }
+  .daily-drawer { width: min(84vw, 340px); }
   .daily-main > header { padding-inline: 10px; }
 }
 
@@ -1565,6 +1578,9 @@
   animation: none !important;
   transition: none !important;
 }
+@media (prefers-reduced-motion: reduce) { .daily-history, .daily-history-host { transition: none; } }
+:root[data-reduced-motion='true'] .daily-history,
+:root[data-reduced-motion='true'] .daily-history-host { transition: none; }
 
 /* Codex-style mode picker, starter chips, config traces and approval cards. */
 .daily-welcome-wrap {
@@ -1702,14 +1718,14 @@
   box-shadow: var(--p2-popup-shadow, var(--shadow-pop));
   transform-origin: top left;
   animation:
-    daily-mode-pop-down 360ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)),
-    daily-mode-fade 170ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+    daily-mode-pop-down 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    daily-mode-fade 150ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .daily-mode__menu[data-flip='true'] {
   transform-origin: bottom left;
   animation:
-    daily-mode-pop 360ms var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1)),
-    daily-mode-fade 170ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+    daily-mode-pop 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    daily-mode-fade 150ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 @keyframes daily-mode-fade {
   from { opacity: 0; }
@@ -1739,6 +1755,14 @@
   transition: background-color 130ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     color 130ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.daily-mode__option-copy small {
+  opacity: 0;
+  transform: translate3d(0, 3px, 0);
+  animation: daily-detail-fade 140ms cubic-bezier(0.32, 0.72, 0, 1) 140ms both;
+}
+@keyframes daily-detail-fade {
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 .daily-mode__option:active { transform: scale(0.985); }
 .daily-mode__option[aria-current='true'] { background: var(--p2-hover); }

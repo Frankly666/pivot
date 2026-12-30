@@ -55,8 +55,8 @@
 .plugin-library .pl-tabs__ink[data-ready='true'] { opacity: 1; }
 
 .plugin-library .pl-tabs__ink[data-animate='true'] {
-  transition: transform var(--p2-dur-med, 200ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity var(--p2-dur-fast, 120ms) cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .plugin-library .pl-tabs button {

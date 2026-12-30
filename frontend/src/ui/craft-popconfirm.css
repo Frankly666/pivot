@@ -1,0 +1,13 @@
+.craft-popconfirm { position: fixed; z-index: 320; width: min(280px, calc(100vw - 32px)); overflow: auto; padding: 14px; border: 1px solid var(--p2-card-edge); border-radius: 12px; background: var(--p2-surface); color: var(--p2-ink); box-shadow: var(--p2-popup-shadow); transform-origin: var(--p2-popconfirm-origin, left top); animation: craft-popconfirm-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.craft-popconfirm[data-placement^='top'] { --p2-popconfirm-origin: left bottom; }
+.craft-popconfirm[data-placement$='end'] { --p2-popconfirm-origin: right top; }
+.craft-popconfirm__title { display: block; font-size: 13px; font-weight: 620; line-height: 1.4; }
+.craft-popconfirm__description { margin: 5px 0 0; color: var(--p2-muted); font-size: 12px; line-height: 1.45; }
+.craft-popconfirm__actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 12px; }
+.craft-popconfirm__actions button { min-height: 30px; padding: 0 10px; border: 1px solid var(--p2-border); border-radius: 7px; font: 520 12px/1 var(--p2-font); cursor: pointer; }
+.craft-popconfirm__cancel { background: var(--p2-subtle); color: var(--p2-ink); }
+.craft-popconfirm__confirm { background: var(--p2-ink); color: var(--p2-surface); }
+.craft-popconfirm__confirm--danger { background: var(--p2-danger); color: var(--p2-on-danger, var(--p2-surface)); }
+@keyframes craft-popconfirm-in { from { opacity: 0; transform: translate3d(0, -5px, 0) scale(.96); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .craft-popconfirm { animation: none; } }
+:root[data-reduced-motion='true'] .craft-popconfirm { animation: none; }

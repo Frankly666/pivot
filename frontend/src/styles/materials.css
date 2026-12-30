@@ -787,7 +787,8 @@
     border-right: 0;
   }
   :root[data-material] .pivot-workspace .mc-panel .mc-panel__header {
-    padding-top: 6px;
+    margin-top: 9px;
+    padding-top: 0;
     border-bottom-color: transparent;
   }
   :root[data-material] .pivot-workspace .mc-panel .mc-panel__footer {

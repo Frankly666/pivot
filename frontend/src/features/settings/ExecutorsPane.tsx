@@ -5,7 +5,7 @@ import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
 import { WorkerGuide } from './WorkerGuide'
@@ -18,6 +18,8 @@ import { AgentRow } from './AgentRow'
 import { formatExpiry, type SetupRoute } from './AgentSetup'
 import { WORKER_CLASSES } from './executorCatalog'
 import { SettingsCard, SettingsSection, SettingsStatus } from './settingsChrome'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 
 export { classNames, formatExpiry } from './AgentSetup'
 
@@ -52,6 +54,8 @@ function LocalExecutors({
   const [failure, setFailure] = useState('')
   const [togglingWorker, setTogglingWorker] = useState<string | null>(null)
   const [nodeError, setNodeError] = useState('')
+  const refreshSpin = useFullTurnSpin(loading, 640)
+  const manualRefresh = useRef(false)
   useEffect(() => {
     let active = true
     setFailure('')
@@ -66,6 +70,10 @@ function LocalExecutors({
     })
     return () => { active = false }
   }, [transport, refresh])
+  useEffect(() => {
+    if (!loading && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('执行器档案已刷新', 'ok', 2600) }
+  }, [loading])
+  const requestRefresh = () => { manualRefresh.current = true; refreshSpin.trigger(); setRefresh(n => n + 1) }
 
   const updateProfile = (id: string, saved: ExecutorProfileDto) => {
     setProfiles((current) => current ? { ...current, profiles: { ...current.profiles, [id]: saved } } : current)
@@ -124,8 +132,8 @@ function LocalExecutors({
         description="展开调整模型、思考强度与并发。"
         action={
           <button type="button" className="agent-header-btn p2-executors__refresh" disabled={loading} aria-busy={loading}
-            onClick={() => setRefresh((n) => n + 1)}>
-            {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+            onClick={requestRefresh}>
+            {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />}
             <span>{loading ? '刷新中…' : '刷新'}</span>
           </button>
         }
@@ -137,8 +145,8 @@ function LocalExecutors({
                 <AlertCircle size={16} aria-hidden="true" />
                 <span>{failure}</span>
               </span>
-              <button type="button" className="agent-header-btn" onClick={() => setRefresh((n) => n + 1)}>
-                <RefreshCw size={16} aria-hidden="true" />
+              <button type="button" className="agent-header-btn" onClick={requestRefresh}>
+                <RefreshCw size={16} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />
                 重试
               </button>
             </div>

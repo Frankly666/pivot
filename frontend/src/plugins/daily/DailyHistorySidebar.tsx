@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, MoreHorizontal, Pin, Search, SquarePen, X } from 'lucide-react'
 import type { Thread, ThreadMetaPatch } from '../../contracts/daily'
-import { OverflowText } from '../../ui/overflowCraft'
+import { OverflowText, useVerticalScrollFade, VerticalScrollCue } from '../../ui/overflowCraft'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { CraftSkeleton } from '../../ui/CraftSkeleton'
+import { triggerOptimisticShake } from '../../ui/waitingMotion'
 import { PluginState } from '../shared/PluginPage'
 import { groupDailyThreads } from './DailyTurnView'
 import { DailyThreadMenu, type ThreadMenuAnchor } from './DailyThreadMenu'
@@ -33,7 +36,7 @@ export interface DailyHistorySidebarProps {
   readonly scrollRef?: RefObject<HTMLDivElement | null>
   readonly onClose?: () => void
   readonly canManage?: boolean
-  readonly onUpdateThread?: (threadId: string, patch: ThreadMetaPatch) => void
+  readonly onUpdateThread?: (threadId: string, patch: ThreadMetaPatch) => void | Promise<void>
   readonly onDeleteThread?: (threadId: string) => void
 }
 
@@ -51,8 +54,9 @@ export function DailyHistorySidebar({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const searchBtnRef = useRef<HTMLButtonElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
-  const manageable = Boolean(canManage ?? (onUpdateThread || onDeleteThread))
-  const showSearch = searchOpen || threadQuery.length > 0
+  const fallbackScrollRef = useRef<HTMLDivElement>(null); const rowRefs = useRef(new Map<string, HTMLDivElement>())
+  const pendingRef = useRef(new Map<string, ThreadMetaPatch>()); const previousThreadsRef = useRef('')
+  const manageable = Boolean(canManage ?? (onUpdateThread || onDeleteThread)); const showSearch = searchOpen || threadQuery.length > 0
 
   useEffect(() => { if (searchOpen) searchInputRef.current?.focus({ preventScroll: true }) }, [searchOpen])
   useEffect(() => {
@@ -61,26 +65,37 @@ export function DailyHistorySidebar({
       renameInputRef.current.select?.()
     }
   }, [renamingId])
+  useEffect(() => {
+    const signature = threads.map(thread => `${thread.id}:${thread.archived ? 'a' : ''}:${thread.pinned ? 'p' : ''}`).join('|')
+    if (previousThreadsRef.current && previousThreadsRef.current !== signature) {
+      const byId = new Map(threads.map(thread => [thread.id, thread]))
+      pendingRef.current.forEach((patch, threadId) => {
+        const current = byId.get(threadId)
+        const matches = current && (patch.archived === undefined || current.archived === patch.archived) && (patch.pinned === undefined || current.pinned === patch.pinned)
+        if (matches) pendingRef.current.delete(threadId)
+        else { triggerOptimisticShake(rowRefs.current.get(threadId) ?? null); pendingRef.current.delete(threadId) }
+      })
+    }
+    previousThreadsRef.current = signature
+  }, [threads])
 
   const normalizedQuery = threadQuery.trim().toLowerCase()
-  const filteredThreads = normalizedQuery ? threads.filter(t => t.title.toLowerCase().includes(normalizedQuery)) : threads
-  const activeTotal = threads.filter(t => !t.archived).length
-  const pinnedThreads = filteredThreads.filter(t => !t.archived && t.pinned)
-  const regularPool = filteredThreads.filter(t => !t.archived && !t.pinned)
+  const filteredThreads = normalizedQuery ? threads.filter(t => t.title.toLowerCase().includes(normalizedQuery)) : threads; const activeTotal = threads.filter(t => !t.archived).length
+  const pinnedThreads = filteredThreads.filter(t => !t.archived && t.pinned); const regularPool = filteredThreads.filter(t => !t.archived && !t.pinned)
   const selected = regularPool.find(t => t.id === activeId)
   const shownRegular = regularPool.slice(0, threadCount)
   if (!normalizedQuery && selected && !shownRegular.includes(selected)) shownRegular.push(selected)
   const hiddenThreads = regularPool.length - shownRegular.length
   const archivedThreads = filteredThreads.filter(t => t.archived)
-  const showArchivedItems = archivedOpen || normalizedQuery.length > 0
-  const nowMs = Date.now()
+  const showArchivedItems = archivedOpen || normalizedQuery.length > 0; const nowMs = Date.now()
+  const scrollFade = useVerticalScrollFade(scrollRef ?? fallbackScrollRef, [threads.length, threadCount, normalizedQuery])
 
   const closeSearch = () => { setThreadQuery(''); setSearchOpen(false); searchBtnRef.current?.focus({ preventScroll: true }) }
   const startRename = (thread: Thread) => { setRenamingId(thread.id); setRenameDraft(thread.title) }
   const commitRename = (thread: Thread) => {
     const clean = renameDraft.trim()
     setRenamingId(null)
-    if (clean && clean !== thread.title) onUpdateThread?.(thread.id, { title: clean })
+    if (clean && clean !== thread.title) updateThread(thread, { title: clean })
   }
   const openContextMenu = (event: MouseEvent<HTMLElement>, thread: Thread) => {
     if (!manageable) return
@@ -92,6 +107,23 @@ export function DailyHistorySidebar({
     const btn = event.currentTarget
     const rect = btn.getBoundingClientRect()
     setMenu({ thread, anchor: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }, focusEl: btn })
+  }
+
+  const updateThread = (thread: Thread, patch: ThreadMetaPatch) => {
+    if (!onUpdateThread) return
+    pendingRef.current.set(thread.id, patch)
+    try {
+      const result = onUpdateThread(thread.id, patch)
+      if (result && typeof (result as Promise<void>).then === 'function') {
+        void (result as Promise<void>).catch(cause => {
+          triggerOptimisticShake(rowRefs.current.get(thread.id) ?? null); pushStatusToast(cause instanceof Error ? cause.message : '操作失败，请重试', 'danger', 3200)
+          pendingRef.current.delete(thread.id)
+        })
+      }
+    } catch (cause) {
+      triggerOptimisticShake(rowRefs.current.get(thread.id) ?? null); pushStatusToast(cause instanceof Error ? cause.message : '操作失败，请重试', 'danger', 3200)
+      pendingRef.current.delete(thread.id)
+    }
   }
 
   const renderRow = (t: Thread) => {
@@ -121,6 +153,7 @@ export function DailyHistorySidebar({
     return (
       <div
         key={t.id}
+        ref={node => { if (node) rowRefs.current.set(t.id, node); else rowRefs.current.delete(t.id) }}
         className="daily-thread-row"
         data-active={isActive ? 'true' : undefined}
         data-menu-open={isMenuOpen ? 'true' : undefined}
@@ -146,7 +179,7 @@ export function DailyHistorySidebar({
                 className="daily-thread__action"
                 aria-label={t.archived ? '取消归档' : '归档对话'}
                 title={t.archived ? '取消归档' : '归档对话'}
-                onClick={event => { event.stopPropagation(); onUpdateThread(t.id, { archived: !t.archived }) }}
+                onClick={event => { event.stopPropagation(); updateThread(t, { archived: !t.archived }) }}
               >
                 {t.archived ? <ArchiveRestore size={13} strokeWidth={1.7} aria-hidden /> : <Archive size={13} strokeWidth={1.7} aria-hidden />}
               </button>
@@ -206,9 +239,9 @@ export function DailyHistorySidebar({
           </label>
         )}
       </div>
-      <div ref={scrollRef} className="daily-history__scroll">
+      <div ref={scrollFade.ref} className="daily-history__scroll p2-scroll-fade-v" {...scrollFade.dataAttrs}>
         {error && <PluginState variant="error" compact title="历史对话读取失败" description="请检查连接后重试。" onRetry={onReload} retryLabel="重试" />}
-        {!error && !threadsReady && <PluginState variant="loading" compact title="正在读取历史对话…" />}
+        {!error && !threadsReady && <CraftSkeleton variant="rows" loading={!error && !threadsReady} count={5} />}
         {!error && threadsReady && !threads.length && <PluginState variant="empty" compact title="还没有历史对话" description="开始提问后，对话会保存在这里。" />}
         {!error && threadsReady && threads.length > 0 && !filteredThreads.length && (
           <PluginState variant="empty" presentation="text" className="daily-history__empty" title="未找到匹配的对话" />
@@ -240,6 +273,7 @@ export function DailyHistorySidebar({
           </div>
         )}
       </div>
+      <VerticalScrollCue {...scrollFade} className="daily-history__scroll-cue" />
       {menu && (
         <DailyThreadMenu
           thread={menu.thread}
@@ -247,8 +281,8 @@ export function DailyHistorySidebar({
           restoreFocusEl={menu.focusEl}
           onClose={() => setMenu(null)}
           onRename={() => startRename(menu.thread)}
-          onTogglePin={() => onUpdateThread?.(menu.thread.id, { pinned: !menu.thread.pinned })}
-          onToggleArchive={() => onUpdateThread?.(menu.thread.id, { archived: !menu.thread.archived })}
+          onTogglePin={() => updateThread(menu.thread, { pinned: !menu.thread.pinned })}
+          onToggleArchive={() => updateThread(menu.thread, { archived: !menu.thread.archived })}
           onDelete={() => onDeleteThread?.(menu.thread.id)}
         />
       )}

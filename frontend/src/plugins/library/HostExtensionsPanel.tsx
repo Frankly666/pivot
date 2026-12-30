@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react'
 import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { KernelTransport } from '../../lib/transport'
 import { setExtensionEnabled, syncExtensionStates } from '../../registry/extensions'
 import type { ScreenProps } from '../../registry/types'
 import { PageNotice, PluginState } from '../shared/PluginPage'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 import '../capabilities/marketplace.css'
 import './library.css'
 
@@ -79,6 +81,8 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
   const [busy, setBusy] = useState(true)
   const [acting, setActing] = useState<string | null>(null)
   const [rev, refresh] = useState(0)
+  const refreshSpin = useFullTurnSpin(busy, 640)
+  const manualRefresh = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,6 +99,9 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
       .finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => controller.abort()
   }, [api, rev])
+  useEffect(() => {
+    if (!busy && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('功能扩展已刷新', 'ok', 2600) }
+  }, [busy])
 
   async function onToggle(extId: string, nextEnabled: boolean) {
     setActing(extId); setError(''); setNotice('')
@@ -141,8 +148,8 @@ export function HostExtensionsPanel({ api }: { readonly api: KernelTransport }) 
           {data ? `已安装 ${extensions.length} 个目录扩展 · 系统内置 ${plugins.length} 个模块` : '工作区功能扩展状态'}
         </span>
         <button type="button" className="p2p-btn p2p-btn--ghost p2p-btn--icon pl-action pl-icon"
-          aria-label="刷新功能扩展" disabled={busy} onClick={() => refresh(n => n + 1)}>
-          <RefreshCw aria-hidden size={16} className={busy ? 'p2p-spin' : undefined} />
+          aria-label="刷新功能扩展" disabled={busy} onClick={() => { manualRefresh.current = true; refreshSpin.trigger(); refresh(n => n + 1) }}>
+          <RefreshCw aria-hidden size={16} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} />
         </button>
       </div>
       {notice && <PageNotice tone="ok" role="status">{notice}</PageNotice>}

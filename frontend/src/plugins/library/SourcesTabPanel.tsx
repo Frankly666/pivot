@@ -3,6 +3,7 @@ import type { MarketplaceItem, MarketplaceSnapshot, MarketplaceSource, Marketpla
 import type { KernelTransport } from '../../lib/transport'
 import { pushStatusToast } from '../../ui/CraftToast'
 import { StatusDot } from '../shared/PluginPage'
+import { CraftPopconfirm } from '../../ui/CraftPopconfirm'
 
 type SourceRequest = Parameters<KernelTransport['addMarketplaceSource']>[0]
 type SourcesTabProps = { api: KernelTransport; snapshot: MarketplaceSnapshot; onChanged: () => void }
@@ -177,8 +178,8 @@ function SourceCard({ api, source, items, onChanged }: Pick<SourcesTabProps, 'ap
           onClick={() => setEditing(true)}>配置发布令牌</button>}
         {source.kind === 'http' && (editing || source.can_publish) && <button className="p2p-btn" type="button" disabled={action.busy}
           onClick={() => void changeToken('')}>清除令牌</button>}
-        <button className="p2p-btn mp-danger-btn" type="button" disabled={action.busy}
-          onClick={() => void remove()}>移除源</button>
+        <CraftPopconfirm title={`移除「${source.name}」？`} description="移除后不会删除本机文件，但商城内容将不再同步。"
+          onConfirm={async () => { await remove() }} trigger={<button className="p2p-btn mp-danger-btn" type="button" disabled={action.busy}>移除源</button>} />
       </div>
     </footer>}
   </article>

@@ -10,6 +10,12 @@
   background: var(--p2-floating, var(--p2-surface));
   color: var(--p2-ink);
   box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  transform-origin: top right;
+  animation: online-agents-popover-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes online-agents-popover-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(.94); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 .online-agents-popover__head,
 .online-agents-popover__model,
@@ -19,6 +25,13 @@
 .online-agents-popover__head strong { font-size: 13px; font-weight: 650; }
 .online-agents-popover__head span { color: var(--p2-muted); font-size: 11px; }
 .online-agents-popover__model { justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--p2-divider, var(--p2-border)); color: var(--p2-muted); font-size: 12px; }
+.online-agents-popover__model,
+.online-agents-popover__list,
+.online-agents-popover__action { animation: online-agents-detail-in 150ms cubic-bezier(0.32, 0.72, 0, 1) 140ms both; }
+@keyframes online-agents-detail-in {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
 .online-agents-popover__model span[dir='auto'] { color: var(--p2-ink); font-weight: 600; }
 .online-agents-popover__list { display: grid; gap: 7px; min-height: 30px; }
 .online-agents-popover__agent { gap: 8px; color: var(--p2-ok, var(--p2-ink)); }
@@ -30,5 +43,13 @@
 @media (hover: hover) { .online-agents-popover__action:hover { background: var(--p2-hover); } }
 .online-agents-popover__action:active { transform: scale(0.985); }
 .online-agents-popover__action:focus-visible { outline: 2px solid var(--p2-ring, var(--p2-ink)); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .online-agents-popover__action { transition: none; } }
-:root[data-reduced-motion='true'] .online-agents-popover__action { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .online-agents-popover,
+  .online-agents-popover__model,
+  .online-agents-popover__list,
+  .online-agents-popover__action { animation: none; transition: none; }
+}
+:root[data-reduced-motion='true'] .online-agents-popover,
+:root[data-reduced-motion='true'] .online-agents-popover__model,
+:root[data-reduced-motion='true'] .online-agents-popover__list,
+:root[data-reduced-motion='true'] .online-agents-popover__action { animation: none; transition: none; }

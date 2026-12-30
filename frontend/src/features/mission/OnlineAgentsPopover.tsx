@@ -17,7 +17,7 @@ export interface OnlineAgentsPopoverProps {
 
 export function OnlineAgentsPopover({ readyAgentCount, mainModel, workers = [], onOpenExecutors }: OnlineAgentsPopoverProps) {
   const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState({ left: 0, top: 0 })
+  const [position, setPosition] = useState({ left: 0, top: 0, originX: 'right', originY: 'top' })
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const agents = useMemo(() => {
@@ -38,6 +38,8 @@ export function OnlineAgentsPopover({ readyAgentCount, mainModel, workers = [], 
     setPosition({
       left: Number.isFinite(placed.left) ? placed.left : 0,
       top: Number.isFinite(placed.top) ? placed.top : 0,
+      originX: placed.originX,
+      originY: placed.originY,
     })
   }
   const close = (restoreFocus = false) => {
@@ -80,7 +82,7 @@ export function OnlineAgentsPopover({ readyAgentCount, mainModel, workers = [], 
   const label = readyAgentCount && readyAgentCount > 0 ? `${readyAgentCount} 个 Agent 就绪` : (mainModel ? shortModelId(mainModel) : '查看环境')
   const panel = open && typeof document !== 'undefined' ? createPortal(
     <div ref={panelRef} className="online-agents-popover" role="dialog" aria-label="在线执行器与路由策略"
-      style={{ left: position.left, top: position.top }}>
+      style={{ left: position.left, top: position.top, transformOrigin: `${position.originX} ${position.originY}` }}>
       <div className="online-agents-popover__head"><strong>在线执行器与路由策略</strong><span>自动路由</span></div>
       <div className="online-agents-popover__model"><span>主脑默认模型</span><span dir="auto">{mainModel ? shortModelId(mainModel) : '未设置'}</span></div>
       <div className="online-agents-popover__list" aria-label="在线 Agent">

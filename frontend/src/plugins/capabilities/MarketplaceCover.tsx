@@ -60,14 +60,20 @@ const BADGE_ICON = {
   plugin: Workflow,
 } as const
 
+export function resolveCoverSrc(item: CoverSubject): string {
+  const safeCover = item.cover_url && isSafeImageSrc(item.cover_url) ? item.cover_url : null
+  return safeCover ?? COVER_ART[inferMotif(item)]
+}
+
 export function MarketplaceCover({ item }: { readonly item: CoverSubject }) {
   const motif = inferMotif(item)
   const BadgeIcon = item.kind === 'plugin' ? Workflow : item.kind === 'mcp' ? Server : BADGE_ICON[motif]
   const label = item.badge || (item.kind === 'mcp' ? 'MCP' : item.kind === 'plugin' ? '插件' : 'Skill')
   const safeCover = item.cover_url && isSafeImageSrc(item.cover_url) ? item.cover_url : null
-  const src = safeCover ?? COVER_ART[motif]
+  const src = resolveCoverSrc(item)
+  const bookFold = item.kind === 'skill' || motif === 'doc'
   return (
-    <div className="mp-cover" data-kind={item.kind} data-motif={motif}>
+    <div className="mp-cover" data-kind={item.kind} data-motif={motif} data-book-fold={bookFold ? 'true' : undefined}>
       <img
         src={src}
         alt={safeCover ? item.name : ''}
@@ -78,6 +84,9 @@ export function MarketplaceCover({ item }: { readonly item: CoverSubject }) {
         className="mp-cover__img"
       />
       <span className="mp-cover__scrim" aria-hidden />
+      {bookFold && <span className="mp-cover__pages" aria-hidden="true">
+        {[0, 1, 2].map(index => <span key={index} data-page={index} />)}
+      </span>}
       <span className="mp-cover__badge">
         <BadgeIcon size={11} strokeWidth={1.9} aria-hidden />
         <span>{label}</span>

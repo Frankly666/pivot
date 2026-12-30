@@ -6,6 +6,7 @@ import { accessLabel } from '../../lib/labels'
 import type { KernelTransport } from '../../lib/transport'
 import { useCatalog } from '../capabilities/useCatalog'
 import { MarketplaceCover } from '../capabilities/MarketplaceCover'
+import { CraftPopconfirm } from '../../ui/CraftPopconfirm'
 import type { InstalledProps } from '../capabilities/InstalledCapabilities'
 
 interface PluginsTabProps extends InstalledProps {
@@ -84,7 +85,7 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
       {filtered.map(plugin => {
         const slug = plugin.slug || plugin.name
         const canRemove = removable(plugin, snapshot)
-        return <article className="mp-card" key={slug} data-kubai-trigger="">
+        return <article className="mp-card craft-stagger-item" key={slug} data-kubai-trigger="" style={{ '--sk-index': filtered.indexOf(plugin) } as React.CSSProperties}>
           <MarketplaceCover item={{ kind: 'plugin', name: plugin.name, slug, badge: plugin.executor || '插件' }} />
           <div className="mp-card__body">
             <div className="mp-card__head">
@@ -107,9 +108,9 @@ export function PluginsTabPanel({ api, snapshot, plugins, resolveDetail, drafts,
             <div className="mp-foot-links">
               {onPublish && <button type="button" className="mp-ghost-btn"
                 onClick={() => onPublish({ kind: 'plugin', slug, name: plugin.name, summary: plugin.summary, origin: 'installed' })}>上架到商城</button>}
-              {canRemove && <button type="button" className="mp-ghost-btn mp-ghost-btn--danger"
-                disabled={!!removing || catalog.pending || !!catalog.failure} onClick={() => void uninstall(slug)}>
-                {removing === slug ? '正在卸载…' : '卸载'}</button>}
+              {canRemove && <CraftPopconfirm title={`卸载「${plugin.name}」？`} description="卸载后需要重新安装才能使用。"
+                onConfirm={() => uninstall(slug)} trigger={<button type="button" className="mp-ghost-btn mp-ghost-btn--danger"
+                  disabled={!!removing || catalog.pending || !!catalog.failure}>{removing === slug ? '正在卸载…' : '卸载'}</button>} />}
             </div>
             {onOpenDailyConfig && <button type="button" className="p2p-btn p2p-btn--primary mp-cta"
               onClick={() => onOpenDailyConfig(`请使用任务插件 ${slug} 发起任务，先与我确认任务目标。`)}>用此插件发起任务</button>}

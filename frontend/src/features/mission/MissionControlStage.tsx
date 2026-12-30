@@ -34,6 +34,7 @@ import { TodoColumnBody } from './TodoColumnBody'
 import { useBoardTodos } from './useBoardTodos'
 
 import { useMobilePanel } from './useMobilePanel'
+import { shouldAutoCollapseWorkPanel } from '../shell/sidebarAutoCollapse'
 import { useBodyFlag } from '../../ui/surfaceState'
 import '../../styles/mobile-board.css'
 import './boardWorkflow.css'
@@ -98,12 +99,21 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const [shortcutPill, setShortcutPill] = useState<{ x: number; width: number; active: boolean }>({ x: 0, width: 0, active: false })
   // SA-41 kernel mapping: Multica view rows → Pivot filters / missionCounts / board projection.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => tabState.getItem('pivot.work.sidebar.fold') === '1')
+  const [autoCollapsed, setAutoCollapsed] = useState(false)
+  const manualAutoCollapseRef = useRef(false)
   const toggleSidebar = useCallback(() => setSidebarCollapsed((current) => {
+    if (autoCollapsed) {
+      manualAutoCollapseRef.current = true
+      setAutoCollapsed(false)
+      tabState.setItem('pivot.work.sidebar.fold', '0')
+      return false
+    }
     const next = !current
     tabState.setItem('pivot.work.sidebar.fold', next ? '1' : '0')
     return next
-  }), [])
-  const effectiveSidebarVisible = sidebarVisible && !sidebarCollapsed
+  }), [autoCollapsed])
+  const sidebarIsCollapsed = sidebarCollapsed || autoCollapsed
+  const effectiveSidebarVisible = sidebarVisible && !sidebarIsCollapsed
   const [viewsOpen, setViewsOpen] = useState(true)
   const [activeView, setActiveView] = useState<WorkViewKey>('all_issues')
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
@@ -295,6 +305,27 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
   const selectedItem = useMemo(() => (selectedId
     ? boardItems.find((item) => item.id === selectedId) ?? null
     : null), [boardItems, selectedId])
+  useEffect(() => {
+    const sync = () => {
+      const workspace = stageRef.current?.closest<HTMLElement>('.pivot-workspace')
+      const secondPane = !!workspace?.querySelector<HTMLElement>('[data-side-pane]:not([data-side-pane=""])')
+      const taskDrawerOpen = Boolean(selectedItem || globalDrawerOpen)
+      const shouldCollapse = sidebarVisible && shouldAutoCollapseWorkPanel(window.innerWidth, taskDrawerOpen, secondPane)
+      if (!taskDrawerOpen) {
+        manualAutoCollapseRef.current = false
+        if (autoCollapsed) setAutoCollapsed(false)
+        return
+      }
+      if (shouldCollapse && !sidebarCollapsed && !autoCollapsed && !manualAutoCollapseRef.current) setAutoCollapsed(true)
+      if (!shouldCollapse && autoCollapsed && !manualAutoCollapseRef.current) setAutoCollapsed(false)
+    }
+    sync()
+    window.addEventListener('resize', sync)
+    const workspace = stageRef.current?.closest<HTMLElement>('.pivot-workspace')
+    const observer = workspace && typeof MutationObserver !== 'undefined' ? new MutationObserver(sync) : null
+    if (workspace && observer) observer.observe(workspace, { subtree: true, attributes: true, attributeFilter: ['data-side-pane'] })
+    return () => { window.removeEventListener('resize', sync); observer?.disconnect() }
+  }, [autoCollapsed, globalDrawerOpen, selectedItem, sidebarCollapsed, sidebarVisible])
   const isSessionPeek = !!selectedItem && isSessionGateCard(selectedItem.id)
   // The open peek follows the selected card's own gate (never the first one).
   const sessionGate = useMemo(() => (selectedItem ? gateForSessionCard(selectedItem, view.gates) : undefined), [selectedItem, view.gates])
@@ -447,7 +478,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       {panel.open && <div className="mobile-panel-backdrop" aria-hidden onClick={panel.dismiss} />}
       <WorkPanel
         viewsOpen={viewsOpen}
-        collapsed={sidebarVisible && sidebarCollapsed}
+        collapsed={sidebarVisible && sidebarIsCollapsed}
         onToggleCollapse={sidebarVisible ? toggleSidebar : undefined}
         onOpenSearch={effectiveSidebarVisible && openSearch ? launchSearch : undefined}
         workOptions={effectiveSidebarVisible ? workOptions : undefined}
@@ -498,7 +529,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
           onOpenPanel={panel.show}
           panelOpen={panel.open}
           sidebarVisible={effectiveSidebarVisible}
-          sidebarCollapsed={sidebarVisible && sidebarCollapsed}
+          sidebarCollapsed={sidebarVisible && sidebarIsCollapsed}
           onToggleSidebar={sidebarVisible ? toggleSidebar : undefined}
           onOpenSearch={openSearch ? launchSearch : undefined}
           title={activeProjectId?.replace(/^project:/, '') ?? (activeView === 'all_issues' ? '全部任务' : WORK_VIEW_META[activeView].label)}
@@ -728,7 +759,7 @@ export default function MissionControlStage({ view, dispatch, runCardAction, mis
       state={view}
       desktop={desktop}
       boardFilter={filter ?? 'all'}
-      sidebarCollapsed={sidebarVisible && sidebarCollapsed}
+      sidebarCollapsed={sidebarVisible && sidebarIsCollapsed}
       globalOpen={globalDrawerOpen}
       layout={isCompact ? 'float' : 'dock'}
       onOpenExecutors={mission && (() => mission.onOpenSettingsPane('executors'))}

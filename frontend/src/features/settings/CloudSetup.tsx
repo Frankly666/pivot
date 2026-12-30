@@ -5,6 +5,8 @@ import { isIntranetHttp } from '../../lib/cloud'
 import { requestCloudSetup } from '../../lib/transport'
 import { GroupedModelSelect } from './GroupedModelSelect'
 import { CloudExecutorGuide } from './CloudExecutorGuide'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 import {
   EXECUTOR_STATE_DETAIL, EXECUTOR_STATE_LABEL, parseExecutorStatus, readProbeFailure,
   readExecutorStatus, readStatus, directoryLabel, type CloudStatus, type ExecutorStatus,
@@ -30,9 +32,11 @@ export function CloudSetup({ dispatch, page = false }: {
   const [executorRevision, setExecutorRevision] = useState(0)
   const [browserOnline, setBrowserOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
   const inFlight = useRef(false)
+  const manualRefresh = useRef(false)
   const selected = status?.selected
   const verified = !!status?.verified_at && !!selected
   const busy = pending !== null
+  const refreshSpin = useFullTurnSpin(busy, 640)
   const confirmedExecutors = executorStatus && Date.parse(executorStatus.valid_until) > Date.now()
     ? executorStatus : undefined
   const executorStateKey = confirmedExecutors?.state ?? (executorPending ? 'checking' : 'unknown')
@@ -43,6 +47,9 @@ export function CloudSetup({ dispatch, page = false }: {
     : executorStateKey === 'checking'
       ? '正在读取节点登记与最近上报。'
       : '节点状态未确认。断线、升级中或字段不兼容时不会保留在线状态。')
+  useEffect(() => {
+    if (!busy && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('模型目录已刷新', 'ok', 2600) }
+  }, [busy])
 
   useEffect(() => {
     const current = new AbortController()
@@ -186,8 +193,8 @@ export function CloudSetup({ dispatch, page = false }: {
               <h3>模型目录</h3>
               <p role="status">{status ? directoryLabel(status) : pending === 'read' ? '正在读取设置…' : '状态未确认'}</p>
             </div>
-            <button type="button" className="p2-cloud__btn" disabled={busy} aria-busy={pending === 'read'} onClick={() => void refresh()}>
-              <RefreshCw size={16} aria-hidden="true" className={pending === 'read' ? 'animate-spin' : undefined}/>{pending === 'read' ? '读取中' : '刷新目录'}
+            <button type="button" className="p2-cloud__btn" disabled={busy} aria-busy={pending === 'read'} onClick={() => { manualRefresh.current = true; refreshSpin.trigger(); void refresh() }}>
+              <RefreshCw size={16} aria-hidden="true" className={refreshSpin.spinning ? 'craft-spin-turn' : undefined}/>{pending === 'read' ? '读取中' : '刷新目录'}
             </button>
           </div>
           {selected && <div className="cloud-setup__saved">

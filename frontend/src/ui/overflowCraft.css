@@ -100,6 +100,48 @@
   --p2-fade-bottom: 40px;
 }
 
+/* Episode 008 · vertical navigation fade, shrinking to no mask at either end. */
+.p2-scroll-fade-v {
+  --p2-fade-v-top: 0px;
+  --p2-fade-v-bottom: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-v-top),
+    var(--p2-ink) calc(100% - var(--p2-fade-v-bottom)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--p2-ink) var(--p2-fade-v-top),
+    var(--p2-ink) calc(100% - var(--p2-fade-v-bottom)),
+    transparent 100%
+  );
+}
+.p2-scroll-fade-v[data-scroll-fade-v='top'] { --p2-fade-v-top: 24px; }
+.p2-scroll-fade-v[data-scroll-fade-v='bottom'] { --p2-fade-v-bottom: 24px; }
+.p2-scroll-fade-v[data-scroll-fade-v='both'] { --p2-fade-v-top: 24px; --p2-fade-v-bottom: 24px; }
+.p2-vertical-scroll-cue {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+  border: 1px solid var(--p2-divider);
+  border-radius: 999px;
+  background: var(--p2-surface);
+  color: var(--p2-muted);
+  opacity: .76;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.p2-settings__nav { position: relative; }
+.p2-vertical-scroll-cue[data-direction='up'] { top: 6px; bottom: auto; }
+
 /* Ep 030 · Calm monochrome stream arrival (blur finishes before opacity). */
 .p2-stream-tail {
   display: inline;
@@ -138,3 +180,7 @@
   animation: none !important;
   filter: none !important;
 }
+@media (prefers-reduced-motion: reduce) {
+  .p2-vertical-scroll-cue { transition: none; }
+}
+:root[data-reduced-motion='true'] .p2-vertical-scroll-cue { transition: none; }

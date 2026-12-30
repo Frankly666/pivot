@@ -1,4 +1,5 @@
 export const continuityEase = 'cubic-bezier(0.32, 0.72, 0, 1)'
+export const continuityTiming = { menuMs: 280, detailDelayMs: 140 } as const
 export function prefersStill() {
   return typeof document === 'undefined' || document.hidden || document.documentElement?.dataset?.reducedMotion === 'true'
     || (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)

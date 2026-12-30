@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { computeFloatingPosition, listenOutsideScrollDismiss } from './floatingCollision'
 import { HOVER_TIMING, useHoverGroup } from './hoverIntent'
@@ -141,4 +142,90 @@ export function useScrollFade(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [axis, ref, ...deps])
+}
+
+export type VerticalScrollFade = 'top' | 'bottom' | 'both' | 'none'
+
+export interface VerticalScrollFadeState<T extends HTMLElement = HTMLElement> {
+  readonly ref: RefObject<T | null>
+  readonly dataAttrs: {
+    readonly 'data-scroll-fade-v': VerticalScrollFade
+    readonly 'data-can-scroll-up': 'true' | undefined
+    readonly 'data-can-scroll-down': 'true' | undefined
+  }
+  readonly dataScrollFadeV: VerticalScrollFade
+  readonly canScrollUp: boolean
+  readonly canScrollDown: boolean
+  readonly overflow: number
+  readonly ['data-scroll-fade-v']: VerticalScrollFade
+  readonly ['data-can-scroll-up']: 'true' | undefined
+  readonly ['data-can-scroll-down']: 'true' | undefined
+}
+
+export function computeVerticalScrollFadeState(scrollTop: number, clientHeight: number, scrollHeight: number) {
+  const top = Number.isFinite(scrollTop) ? scrollTop : 0
+  const viewport = Number.isFinite(clientHeight) ? clientHeight : 0
+  const content = Number.isFinite(scrollHeight) ? scrollHeight : viewport
+  const overflow = Math.max(0, content - viewport)
+  return {
+    canScrollUp: top > 1,
+    canScrollDown: top < overflow - 1,
+    overflow,
+  }
+}
+
+/** Episode 008 · Vertical edge fade with a 24px mask that collapses at bounds. */
+export function useVerticalScrollFade<T extends HTMLElement = HTMLElement>(
+  suppliedRef?: RefObject<T | null>,
+  deps: readonly unknown[] = [],
+): VerticalScrollFadeState<T> {
+  const ownRef = useRef<T | null>(null)
+  const ref = suppliedRef ?? ownRef
+  const [state, setState] = useState({ canScrollUp: false, canScrollDown: false, overflow: 0 })
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const sync = () => {
+      const { canScrollUp, canScrollDown, overflow } = computeVerticalScrollFadeState(element.scrollTop, element.clientHeight, element.scrollHeight)
+      setState(previous => previous.canScrollUp === canScrollUp && previous.canScrollDown === canScrollDown && previous.overflow === overflow
+        ? previous : { canScrollUp, canScrollDown, overflow })
+    }
+    sync()
+    element.addEventListener('scroll', sync, { passive: true })
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null
+    resize?.observe(element)
+    return () => {
+      element.removeEventListener('scroll', sync)
+      resize?.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref, ...deps])
+  const dataScrollFadeV: VerticalScrollFade = state.canScrollUp
+    ? state.canScrollDown ? 'both' : 'top'
+    : state.canScrollDown ? 'bottom' : 'none'
+  const dataAttrs = {
+    'data-scroll-fade-v': dataScrollFadeV,
+    'data-can-scroll-up': state.canScrollUp ? 'true' as const : undefined,
+    'data-can-scroll-down': state.canScrollDown ? 'true' as const : undefined,
+  } as const
+  return {
+    ref, dataAttrs, dataScrollFadeV, canScrollUp: state.canScrollUp,
+    canScrollDown: state.canScrollDown, overflow: state.overflow,
+    'data-scroll-fade-v': dataScrollFadeV,
+    'data-can-scroll-up': dataAttrs['data-can-scroll-up'],
+    'data-can-scroll-down': dataAttrs['data-can-scroll-down'],
+  }
+}
+
+export function VerticalScrollCue({ canScrollUp, canScrollDown, overflow, className = '' }: {
+  readonly canScrollUp: boolean
+  readonly canScrollDown: boolean
+  readonly overflow: number
+  readonly className?: string
+}) {
+  if (overflow <= 120 || (!canScrollUp && !canScrollDown)) return null
+  const downward = canScrollDown
+  return <span className={`p2-vertical-scroll-cue${className ? ` ${className}` : ''}`} data-direction={downward ? 'down' : 'up'} aria-hidden="true">
+    {downward ? <ChevronDown size={13} strokeWidth={1.6} /> : <ChevronUp size={13} strokeWidth={1.6} />}
+  </span>
 }

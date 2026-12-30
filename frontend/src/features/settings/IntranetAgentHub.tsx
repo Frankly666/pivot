@@ -13,6 +13,8 @@ import { readProbeFailure, readStatus, type CloudStatus } from './CloudSetup'
 import { EXECUTOR_CATALOG } from './executorCatalog'
 import { IntranetAgentCard } from './IntranetAgentCard'
 import { IntranetHostSection } from './IntranetHostSection'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 import { GroupedModelSelect } from './GroupedModelSelect'
 import { nodeIssue } from './workerReadiness'
 import './intranet-agent-hub.css'
@@ -46,29 +48,20 @@ function onlineVersionMap(workers: readonly WorkerNodeDto[]): ReadonlyMap<string
 
 export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMagpie, onOpenDailyConfig }: IntranetAgentHubProps) {
   const transport = useSharedTransport(injected)
-  const [cloud, setCloud] = useState<CloudStatus>()
-  const [candidate, setCandidate] = useState('')
-  const [verifying, setVerifying] = useState(false)
-  const [modelNotice, setModelNotice] = useState('')
-  const [modelError, setModelError] = useState(false)
-  const [profiles, setProfiles] = useState<Record<string, ExecutorProfileDto>>({})
-  const [routing, setRouting] = useState<OrchestrationRoutingDto>({ default_executor: null, priority: [] })
-  const [routingSaving, setRoutingSaving] = useState(false)
-  const [autoBusy, setAutoBusy] = useState(false)
-  const [autoResult, setAutoResult] = useState<AutoConfigureResultDto | null>(null)
-  const [autoError, setAutoError] = useState('')
-  const [workers, setWorkers] = useState<readonly WorkerNodeDto[]>(view.workers ?? [])
-  const [probes, setProbes] = useState<Record<string, AgentProbe>>({})
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [expanded, setExpanded] = useState<string | null>(null)
-  const [savingId, setSavingId] = useState<string | null>(null)
-  const [saveStates, setSaveStates] = useState<Record<string, { state: 'idle' | 'saved' | 'error'; error: string }>>({})
+  const [cloud, setCloud] = useState<CloudStatus>(); const [candidate, setCandidate] = useState('')
+  const [verifying, setVerifying] = useState(false); const [modelNotice, setModelNotice] = useState('')
+  const [modelError, setModelError] = useState(false); const [profiles, setProfiles] = useState<Record<string, ExecutorProfileDto>>({})
+  const [routing, setRouting] = useState<OrchestrationRoutingDto>({ default_executor: null, priority: [] }); const [routingSaving, setRoutingSaving] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false); const [autoResult, setAutoResult] = useState<AutoConfigureResultDto | null>(null)
+  const [autoError, setAutoError] = useState(''); const [workers, setWorkers] = useState<readonly WorkerNodeDto[]>(view.workers ?? [])
+  const [probes, setProbes] = useState<Record<string, AgentProbe>>({}); const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(''); const [expanded, setExpanded] = useState<string | null>(null)
+  const [savingId, setSavingId] = useState<string | null>(null); const [saveStates, setSaveStates] = useState<Record<string, { state: 'idle' | 'saved' | 'error'; error: string }>>({})
+  const refreshSpin = useFullTurnSpin(loading, 640)
+  const manualRefresh = useRef(false)
   const inFlight = useRef(false)
   const prevViewWorkers = useRef(view.workers)
-  useEffect(() => {
-    if (view.workers && view.workers !== prevViewWorkers.current) { prevViewWorkers.current = view.workers; setWorkers(view.workers) }
-  }, [view.workers])
+  useEffect(() => { if (view.workers && view.workers !== prevViewWorkers.current) { prevViewWorkers.current = view.workers; setWorkers(view.workers) } }, [view.workers])
 
   const refreshAll = useCallback(async () => {
     setLoading(true); setLoadError('')
@@ -85,7 +78,7 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
     } finally { setLoading(false) }
   }, [transport, dispatch])
 
-  useEffect(() => { void refreshAll() }, [refreshAll])
+  useEffect(() => { void refreshAll() }, [refreshAll]); useEffect(() => { if (!loading && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('Agent 配置已刷新', 'ok', 2600) } }, [loading])
 
   async function runAutoConfigure() {
     if (autoBusy) return
@@ -99,9 +92,7 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
       await Promise.allSettled([dispatch.refreshModels(), refreshAll()])
     } catch (err) {
       setAutoError(err instanceof Error && err.message ? err.message : '一键自动配齐失败，请稍后重试。')
-    } finally {
-      setAutoBusy(false)
-    }
+    } finally { setAutoBusy(false) }
   }
 
   async function saveRouting(nextDefault: string) {
@@ -218,8 +209,8 @@ export function IntranetAgentHub({ view, dispatch, transport: injected, onOpenMa
                 管理供应商（Magpie）<ExternalLink size={13} aria-hidden="true" />
               </button>
             )}
-            <button type="button" className="iah__btn" disabled={loading} onClick={() => void refreshAll()}>
-              <RefreshCw size={14} aria-hidden="true" />{loading ? '刷新中…' : '刷新'}
+            <button type="button" className="iah__btn" disabled={loading} onClick={() => { manualRefresh.current = true; refreshSpin.trigger(); void refreshAll() }}>
+              <RefreshCw size={14} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />{loading ? '刷新中…' : '刷新'}
             </button>
           </div>
         </div>

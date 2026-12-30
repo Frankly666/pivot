@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Blocks, Plus, RefreshCw, Search } from 'lucide-react'
 import type { ScreenProps } from '../../registry/types'
 import { researchShortcut } from '../../registry/contributions'
@@ -16,6 +16,10 @@ import { SkillsTabPanel } from './SkillsTabPanel'
 import { SourcesTabPanel } from './SourcesTabPanel'
 import { WorkflowDetails, WorkflowReview } from './WorkflowReview'
 import { workflowError } from './workflowFile'
+import { CraftSkeleton } from '../../ui/CraftSkeleton'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
+import { animatePillStretch } from '../../ui/glidingPill'
 import './library.css'
 
 const tabs = [['plugins', '插件'], ['mcp', 'MCP'], ['skills', 'Skill'], ['sources', '商城源']] as const
@@ -73,6 +77,8 @@ function WorkflowDrafts({ api, revision, onChanged, query }: {
 export default function PluginLibrary({ view, registeredDetail, mission, transport }: ScreenProps) {
   const api = useSharedTransport(transport)
   const { snapshot, pending, failure, refresh, revision } = useMarketplace(api)
+  const refreshSpin = useFullTurnSpin(pending, 640)
+  const manualRefresh = useRef(false)
   const [tab, setTab] = useState<Tab>('plugins')
   const [market, setMarket] = useState(false)
   const [query, setQuery] = useState('')
@@ -81,7 +87,12 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
   const id = useId()
   const buttons = useRef<HTMLDivElement>(null)
   const inkMounted = useRef(false)
+  const inkRef = useRef<HTMLSpanElement>(null)
+  const previousInk = useRef<{ x: number; w: number } | null>(null)
   const [ink, setInk] = useState({ x: 0, w: 0, ready: false, animate: false })
+  useEffect(() => {
+    if (!pending && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('商城目录已刷新', 'ok', 2600) }
+  }, [pending])
   useLayoutEffect(() => {
     const list = buttons.current
     if (!list) return
@@ -94,6 +105,11 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
       const nextX = active.offsetLeft
       const nextW = active.offsetWidth
       const shouldAnimate = inkMounted.current
+      const previous = previousInk.current
+      if (shouldAnimate && previous && Math.abs(previous.x - nextX) > 4) {
+        animatePillStretch(inkRef.current, { x: previous.x, y: 0, w: previous.w, h: 2 }, { x: nextX, y: 0, w: nextW, h: 2 }, true)
+      }
+      previousInk.current = { x: nextX, w: nextW }
       inkMounted.current = true
       setInk(prev => (prev.x === nextX && prev.w === nextW && prev.ready && prev.animate === shouldAnimate)
         ? prev : { x: nextX, w: nextW, ready: true, animate: shouldAnimate })
@@ -128,8 +144,10 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
         onOpenDailyConfig('请帮我' + chatActions[kind] + '适合当前工作区的' + subject + '。')}>在对话中{chatActions[kind]}</button>}
     </>} />
   const props = { api, snapshot, query, revision, onChanged: refresh, onPublish, onOpenDailyConfig, empty }
-  const refreshButton = <button type="button" className="mp-icon-btn" aria-label="刷新目录" title="刷新目录" disabled={pending} onClick={refresh}>
-    <RefreshCw size={16} aria-hidden className={pending ? 'p2p-spin' : undefined} />
+  const refreshButton = <button type="button" className="mp-icon-btn" aria-label="刷新目录" title="刷新目录" disabled={pending} onClick={() => {
+    manualRefresh.current = true; refreshSpin.trigger(); refresh()
+  }}>
+    <RefreshCw size={16} aria-hidden className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} />
   </button>
   return <PluginPage className="plugin-library" frameClassName="pl-frame pl-frame--wide" data-plugin-library=""
     icon={Blocks} title="插件" description="管理任务插件、MCP 服务、Skill 和商城源。">
@@ -152,11 +170,11 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
           select(tabs[next][0])
         }}>{label}</button>)}
       <span
-        className="pl-tabs__ink"
+        ref={inkRef} className="pl-tabs__ink"
         aria-hidden="true"
         data-ready={ink.ready ? 'true' : undefined}
         data-animate={ink.animate ? 'true' : undefined}
-        style={ink.ready ? { transform: `translate3d(${ink.x}px, 0, 0) scaleX(${ink.w})` } : undefined}
+        style={ink.ready ? { width: `${ink.w}px`, transform: `translate3d(${ink.x}px, 0, 0)` } : undefined}
       />
     </div>
     {tabs.map(([key]) => <div key={key} role="tabpanel" id={id + '-panel-' + key}
@@ -178,7 +196,7 @@ export default function PluginLibrary({ view, registeredDetail, mission, transpo
           {refreshButton}
         </div> : <div className="pl-bar"><strong>Registry v1</strong>{refreshButton}</div>}
         {failure && <PageNotice tone="danger" role="alert">{errorText(failure.cause, '无法读取商城目录，请刷新重试。')}</PageNotice>}
-        {(market || !kind) && pending && !snapshot && <PluginState variant="loading" compact title="正在读取商城目录…" />}
+        {pending && !snapshot && <CraftSkeleton loading={pending} variant="cards" count={6} />}
         {tab === 'sources' ? snapshot && <SourcesTabPanel api={api} snapshot={snapshot} onChanged={refresh} />
           : market ? snapshot && <MarketplaceGrid {...props} snapshot={snapshot} kind={kind} />
           : tab === 'plugins' ? <PluginsTabPanel {...props} plugins={view.plugins} drafts={<WorkflowDrafts {...props} />}

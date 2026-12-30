@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { CapabilityView } from '../../contracts/capabilities'
 import { PageNotice } from '../shared/PluginPage'
@@ -6,6 +6,30 @@ import { CapabilityControls, matches, useInstalled, type InstalledProps } from '
 import { MarketplaceCover } from '../capabilities/MarketplaceCover'
 import { MarketplaceDialog } from '../capabilities/MarketplaceModals'
 import { metadata, tiers } from '../capabilities/definitions'
+import { CraftPopconfirm } from '../../ui/CraftPopconfirm'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { triggerOptimisticShake } from '../../ui/waitingMotion'
+
+function OptimisticControls({ entry, busy, write }: Pick<React.ComponentProps<typeof CapabilityControls>, 'entry' | 'busy' | 'write'>) {
+  const [values, setValues] = useState({ enabled: entry.enabled, auto_attach: entry.auto_attach })
+  useEffect(() => setValues({ enabled: entry.enabled, auto_attach: entry.auto_attach }), [entry.enabled, entry.auto_attach])
+  async function toggle(field: 'enabled' | 'auto_attach') {
+    const previous = values[field]
+    const next = !previous
+    setValues(current => ({ ...current, [field]: next }))
+    const ok = await write(entry.slug, { method: 'PATCH', body: { [field]: next } })
+    if (!ok) {
+      setValues(current => ({ ...current, [field]: previous }))
+      triggerOptimisticShake(document.querySelector<HTMLElement>(`[data-skill="${entry.slug}"]`))
+      pushStatusToast('切换失败，可重试', 'danger')
+    }
+  }
+  return <div className="caps"><div className="cap-toggles">
+    {([['enabled', '启用'], ['auto_attach', '自动装配']] as const).map(([field, label]) => <span className="cap-toggle" key={field}>{label}
+      <button type="button" role="switch" className="cap-switch" aria-label={entry.name + ' ' + label} aria-checked={values[field]} disabled={busy} onClick={() => void toggle(field)} />
+    </span>)}
+  </div></div>
+}
 
 function SkillEditor({ item, onClose, state }: {
   item: CapabilityView; onClose: () => void; state: ReturnType<typeof useInstalled>
@@ -47,7 +71,7 @@ export function SkillsTabPanel(props: InstalledProps) {
         const { slug, name, summary, capability, access_tier } = entry
         const preview = capability?.content || snapshot?.items.find(item => item.kind === 'skill' && item.slug === slug
           && item.installed && item.sha256 && item.sha256 === (capability?.sha256 || item.installed_sha256))?.preview
-        return <article className="mp-card" key={slug} data-skill={slug} data-kubai-trigger="">
+        return <article className="mp-card craft-stagger-item" key={slug} data-skill={slug} data-kubai-trigger="" style={{ '--sk-index': installed.indexOf(entry) } as React.CSSProperties}>
           <MarketplaceCover item={{ kind: 'skill', name, slug, category: capability?.category, badge: 'Skill' }} />
           <div className="mp-card__body">
             <div className="mp-card__head">
@@ -60,21 +84,21 @@ export function SkillsTabPanel(props: InstalledProps) {
               <summary><ChevronRight size={13} className="mp-disclosure__chev" aria-hidden /><span>预览 SKILL.md</span></summary>
               {preview ? <pre className="mp-code">{preview}</pre> : <p className="mp-card__desc">服务未返回正文。</p>}
             </details>
-            <CapabilityControls entry={entry} busy={state.busy} write={state.write} />
+            <OptimisticControls entry={entry} busy={state.busy} write={state.write} />
           </div>
           <footer className="mp-card__foot">
             <div className="mp-foot-links">
               {secondaryActions({ ...entry, origin: 'installed' })}
               {capability && <button type="button" className="mp-ghost-btn" disabled={state.busy}
                 onClick={() => { state.clearError(); setEditing(capability) }}>编辑</button>}
-              <button type="button" className="mp-ghost-btn mp-ghost-btn--danger" disabled={state.busy}
-                onClick={() => void state.write(slug, { method: 'DELETE' })}>卸载</button>
+              <CraftPopconfirm title={`卸载「${name}」？`} description="这会移除本机的 Skill。"
+                onConfirm={async () => { await state.write(slug, { method: 'DELETE' }) }} trigger={<button type="button" className="mp-ghost-btn mp-ghost-btn--danger" disabled={state.busy}>卸载</button>} />
             </div>
             {primaryAction(slug)}
           </footer>
         </article>
       })}
-      {local.map(item => <article className="mp-card" key={item.source + '/' + item.slug} data-local-skill={item.slug} data-kubai-trigger="">
+      {local.map((item, index) => <article className="mp-card craft-stagger-item" key={item.source + '/' + item.slug} data-local-skill={item.slug} data-kubai-trigger="" style={{ '--sk-index': installed.length + index } as React.CSSProperties}>
         <MarketplaceCover item={{ kind: 'skill', name: item.name, slug: item.slug, badge: item.source === 'workspace' ? '工作区' : '用户目录' }} />
         <div className="mp-card__body">
           <div className="mp-card__head">

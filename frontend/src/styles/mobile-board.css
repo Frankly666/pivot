@@ -49,12 +49,12 @@
   .pivot-workspace .mc-display__pad { font-size: 16px; line-height: 1.5; }
 
   .mobile-panel-backdrop {
-    display: block; position: fixed; inset: 0; z-index: 48;
+    display: block; position: fixed; inset: 0; z-index: 58;
     background: color-mix(in srgb, var(--ds-primary) 28%, transparent);
     animation: mobile-board-fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .pivot-workspace .mc-panel[data-mobile-open] {
-    position: fixed; inset: var(--pivot-viewport-top, 0px) auto auto 0; z-index: 49;
+    position: fixed; inset: var(--pivot-viewport-top, 0px) auto auto 0; z-index: 59;
     width: min(90vw, 372px); max-height: none; height: var(--pivot-viewport-height, 100dvh);
     display: flex; overflow: hidden; background: var(--ds-surface);
     border-radius: 0 20px 20px 0; box-shadow: var(--ds-floating-shadow);
@@ -196,7 +196,7 @@
   .mc-panel[data-mobile-open] .mc-row[data-active='true'] svg { color: inherit; }
   .mc-panel[data-mobile-open] .quick-dispatch { border-radius: 12px; box-shadow: none; background: var(--p2-bg); }
   .mc-panel[data-mobile-open] .quick-dispatch:focus-within { border-color: var(--p2-ring); }
-  .mc-panel[data-mobile-open] .quick-dispatch button { background: var(--p2-primary); color: var(--p2-on-primary); }
+  .mc-panel[data-mobile-open] .quick-dispatch button.quick-dispatch__send { background: var(--p2-primary); color: var(--p2-on-primary); }
   .pivot-workspace .mission-page .board { background: var(--p2-tray, var(--p2-bg)); }
   /* The existing banner names the offline state. Never dim readable history. */
   .pivot-workspace .wall.is-stale .board { opacity: 1; }
