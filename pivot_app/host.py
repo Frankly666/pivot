@@ -192,7 +192,7 @@ class PluginHost:
     def waterfall(self, hook, handler, *, priority=100, plugin="host", scope=None):
         self._seq += 1
         entry = _HookEntry(plugin, priority, self._seq, handler)
-        bucket = self._register(self._waterfalls, hook, entry)
+        self._register(self._waterfalls, hook, entry)
         self._compiled_waterfalls[hook] = _MISSING
         def remove():
             updated = tuple(item for item in self._waterfalls.get(hook, ()) if item is not entry)

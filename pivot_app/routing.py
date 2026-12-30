@@ -39,7 +39,7 @@ def check_plan(decision, text):
     for bad, msg in checks:
         if bad:
             return msg
-    final, sources = rows[-1], {x for x in (rows[-1].after_task, *rows[-1].after_tasks) if x}
+    sources = {x for x in (rows[-1].after_task, *rows[-1].after_tasks) if x}
     return ('汇总缺少对全部分项的依赖。请保留用户要求分别派发的任务，为汇总项补齐来源。'
             if req['merged'] and req['documents'] and sources != {f'@{n}' for n in range(1, len(rows))} else None)
 

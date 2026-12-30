@@ -87,7 +87,12 @@ async def test_daily_provider_boundary_through_asgi_and_reload(mode, tail, hint)
     assert user["status"] == pub.status == expected
     events = bus.after(0)
     assert [e.data["status"] for e in events if e.data.get("phase") == "end"] == [expected]
-    assert all(e.session_id == user["session_id"] for e in events)
+    thread_events = [e for e in events if not (e.event == "runtime" and "daily_turn" in e.data)]
+    assert all(e.session_id == user["session_id"] for e in thread_events)
+    assert all(
+        e.session_id == "user:primary" and e.data["daily_turn"]["thread_id"] == user["session_id"].rsplit(":", 1)[-1]
+        for e in events if e.event == "runtime" and "daily_turn" in e.data
+    )
     assert "private-body" not in str(events) + str(reply) and "not-an-answer" not in str(events)
     assert any(e.event == "daily_text" for e in events)
     if hint:
