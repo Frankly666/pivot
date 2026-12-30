@@ -18,35 +18,36 @@ describe('Daily Codex-style config UX', () => {
     expect(source).not.toContain('<small>{modeMeta.hint}</small>')
   })
 
-  it('switches between 问答, 规划 and Agent modes', async () => {
+  it('switches between Codex, 配置助手, 规划 and 纯问答 modes', async () => {
     const onChange = vi.fn()
     const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
     const trigger = host.querySelector('.daily-mode__trigger')!
-    expect(trigger.textContent).toContain('问答')
+    expect(trigger.textContent).toContain('纯问答')
     await fire(trigger, 'click')
     const options = host.querySelectorAll('[role="option"]')
     expect(options.map(node => node.textContent)).toEqual([
-      expect.stringContaining('问答'),
+      expect.stringContaining('工作执行'),
+      expect.stringContaining('配置助手'),
       expect.stringContaining('规划'),
-      expect.stringContaining('Agent'),
+      expect.stringContaining('纯问答'),
     ])
-    await fire(options[2]!, 'click')
+    await fire(options[1]!, 'click')
     expect(onChange).toHaveBeenCalledWith('agent')
   })
 
   it('supports listbox keyboard navigation and disclosure relationships', async () => {
     const onChange = vi.fn()
-    const { host } = await mount(el(DailyModePicker, { value: 'chat', onChange }))
+    const { host } = await mount(el(DailyModePicker, { value: 'codex', onChange }))
     const trigger = host.querySelector('.daily-mode__trigger')!
     expect(trigger.getAttribute('role')).toBe('combobox')
     expect(trigger.getAttribute('aria-controls')).toBeTruthy()
     await fire(trigger, 'keydown', { key: 'ArrowDown' })
     const menu = host.querySelector('[role="listbox"]')!
-    expect(menu.getAttribute('aria-activedescendant')).toContain('plan')
-    await fire(trigger, 'keydown', { key: 'End' })
     expect(menu.getAttribute('aria-activedescendant')).toContain('agent')
+    await fire(trigger, 'keydown', { key: 'End' })
+    expect(menu.getAttribute('aria-activedescendant')).toContain('chat')
     await fire(trigger, 'keydown', { key: ' ' })
-    expect(onChange).toHaveBeenCalledWith('agent')
+    expect(onChange).toHaveBeenCalledWith('chat')
     await fire(trigger, 'click')
     await fire(trigger, 'keydown', { key: 'Escape' })
     expect(trigger.getAttribute('aria-expanded')).toBeFalsy()
@@ -120,6 +121,8 @@ describe('Daily Codex-style config UX', () => {
     ))
     expect(host.textContent).toContain('正在检查执行器档案与本机检测…')
     expect(host.textContent).toContain('4s')
+    expect(host.querySelector('.daily-live__steps')).toBeNull()
+    expect(host.textContent?.split('正在检查执行器档案与本机检测…').length).toBe(2)
     await fire(host.querySelector('.daily-live__thinking-toggle')!, 'click')
     expect(host.textContent).toContain('先核对 Codex 当前模型与思考强度。')
     expect(host.textContent).toContain('已思考 · 1.2s')
@@ -127,6 +130,27 @@ describe('Daily Codex-style config UX', () => {
     expect(host.textContent).toContain('已核对完毕')
     const disclosureToggles = host.querySelectorAll('[aria-controls]')
     expect(disclosureToggles.length).toBeGreaterThanOrEqual(2)
+
+    const parallel = await mount(el(DailyLiveActivity, {
+      startedAt: Date.now() - 20_000,
+      status: {
+        turn_id: 'trn_par',
+        phase: 'tool_running',
+        label: '正在运行命令：a',
+        steps: [
+          { id: 'd1', tool: 'shell', label: '已运行命令：ls', status: 'done', duration_ms: 1200 },
+          { id: 'r1', tool: 'shell', label: '正在运行命令：a', status: 'running' },
+          { id: 'r2', tool: 'shell', label: '正在运行命令：b', status: 'running' },
+        ],
+      },
+    }))
+    try {
+      expect(parallel.host.querySelectorAll('.daily-live__done-icon').length).toBe(1)
+      expect(parallel.host.textContent).toContain('正在并行执行 2 项操作…')
+      expect(parallel.host.querySelectorAll('.daily-live__step').length).toBe(2)
+    } finally {
+      parallel.unmount()
+    }
   })
 
   it('places quiet 对话协助 link in expanded AgentRow footer without crowding the fixed header', async () => {

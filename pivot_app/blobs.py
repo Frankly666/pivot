@@ -1,4 +1,3 @@
-"""Read bounded proof from the very same file descriptor used to verify the digest."""
 from hashlib import sha256
 import re
 
@@ -17,7 +16,6 @@ def verified_blob(root, digest):
             checksum = sha256(preview)
             for chunk in iter(lambda: stream.read(65536), b""):
                 checksum.update(chunk)
-            # A valid empty download is still falsey as receipt evidence.
             return preview if checksum.hexdigest() == digest else False
     except OSError:
         return False

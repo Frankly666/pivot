@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { statusFact, taskPresentation } from './workerPresentation'
-import type { DispatchCall } from './orcaGlobal'
 import './WorkerFacts.css'
-import { type WorkItemDto } from '../../contracts/api'
 import { AlertTriangle, Bot, Brain, Check, ChevronRight, Eye, SquareTerminal } from 'lucide-react'
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
-import { cn } from '@/lib/class-names'
-import { translate } from '@/i18n/orca-i18n-pivot'
-import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
-import { nativeChatReasoningHeadline } from '../../vendor/orca/src/shared/native-chat/transcript/row-content/native-chat-reasoning-row'
-import { WorkActivityLabel } from './WorkActivity'
+import { Collapsible, CollapsibleContent } from '../../shared/orca/Collapsible'
+import { cn } from '../../shared/orca/classNames'
+import { translate } from '../../shared/orca/i18n'
+import { formatNativeChatDuration } from '../../shared/orca/duration'
+import { nativeChatReasoningHeadline } from '../../shared/orca/reasoningHeadline'
 import { nativeChatToolRunSentence } from './orcaToolRunSentence'
 import { type OrcaChatMessage, type OrcaToolCall } from './orcaChatAdapter'
 import { type OrcaTranscriptRow } from './orcaTurnSlots'
+
+export { OrcaDispatchedRoster } from './InlineDispatchCard'
 
 export const NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS =
   'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-[5px]'
@@ -54,7 +52,7 @@ export function OrcaWorkingStatus({ startedAt, workedSeconds, expanded, onToggle
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (workedSeconds != null || disconnected) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()) }, 1000)
     return () => clearInterval(timer)
   }, [workedSeconds, disconnected])
   const elapsed = workedSeconds == null ? Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000)) : 0
@@ -169,58 +167,6 @@ export function OrcaToolRun({ calls, disclosure, live = false }: {
               </div>
             ))}
           </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
-  )
-}
-
-/** Keep the real dispatch as a single stable row even while the original
- * conversation turn settles. Only this row opens the linked task. */
-export function OrcaDispatchedRoster({ calls, disclosure, onOpenTask }: {
-  readonly onOpenTask?: (item: WorkItemDto) => void
-  readonly calls: readonly DispatchCall[]
-  readonly disclosure: { open: boolean; setOpen: (next: boolean) => void }
-}) {
-  const listId = useId()
-  if (!calls.length) return null
-  const facts = calls.map(({ presentation, task }) =>
-    presentation ?? (task ? taskPresentation(task) : statusFact('sync')))
-  const rows = calls.map(({ id, task, input, referenceFact, workerClaimed }, index) => {
-    const fact = facts[index]!
-    return (
-      <button key={id} type="button" className="pivot-roster" disabled={!task || !onOpenTask}
-        data-dispatch-status={fact.phase} data-fact-tone={fact.tone}
-        title={!task ? '任务尚未同步' : undefined}
-        onClick={() => { if (task) onOpenTask?.(task) }}>
-        <Bot aria-hidden size={16} className="pivot-roster__icon" /><span>{input}</span>
-        <small data-dispatch-status={fact.phase} data-fact-tone={fact.tone}>
-          {workerClaimed && fact.phase === 'claimed' ? <WorkActivityLabel fact="worker-claimed" /> : fact.label}
-          {referenceFact && <span className="mt-0.5 block text-muted-foreground"><WorkActivityLabel fact={referenceFact} /></span>}
-        </small>
-        {task && <ChevronRight aria-hidden size={16} className="pivot-roster__chevron" />}
-      </button>
-    )
-  })
-  if (rows.length === 1) return <div data-native-chat-subagent-run="" className="orca-roster">{rows}</div>
-  const waiting = facts.filter(f => f.tone === 'waiting').length
-  const failed = facts.filter(f => f.phase === 'failed').length
-  const done = facts.filter(f => f.phase === 'done').length
-  const cancelled = facts.filter(f => f.phase === 'cancelled').length
-  const summary = [waiting && `${waiting} 待处理`, failed && `${failed} 失败`, cancelled && `${cancelled} 取消`,
-    done && `${done} 完成`].filter(Boolean).join(' · ')
-  return (
-    <div className="orca-roster flex flex-col gap-1">
-      <button type="button" onClick={() => disclosure.setOpen(!disclosure.open)}
-        aria-expanded={disclosure.open} aria-controls={listId} data-native-chat-subagent-run="" data-dispatch-group="">
-        <Bot aria-hidden size={16} className="pivot-roster__icon" />
-        <strong>{rows.length} 项任务</strong>
-        {summary && <small>{summary}</small>}
-        <ChevronRight aria-hidden size={16} className="pivot-roster__chevron" />
-      </button>
-      <Collapsible open={disclosure.open}>
-        <CollapsibleContent animation="height">
-          <div id={listId} className="orca-roster__list flex flex-col gap-1" data-native-chat-subagent-run="">{rows}</div>
         </CollapsibleContent>
       </Collapsible>
     </div>

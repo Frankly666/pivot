@@ -1,0 +1,618 @@
+.iah {
+  display: grid;
+  gap: 20px;
+}
+
+.iah__card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--p2-border);
+  border-radius: 14px;
+  background: var(--p2-sheet);
+}
+
+.iah__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.iah__title-wrap {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.iah__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.iah__head h2 {
+  margin: 0;
+  color: var(--p2-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.iah__head p {
+  margin: 0;
+  color: var(--p2-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.iah__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.iah__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--p2-border);
+  border-radius: 9px;
+  background: var(--p2-surface);
+  color: var(--p2-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iah__btn:hover:not(:disabled) {
+  background: var(--p2-hover);
+  border-color: var(--p2-border-strong, var(--p2-border));
+}
+
+.iah__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.iah__btn--primary {
+  border-color: transparent;
+  background: var(--p2-cta-bg, var(--p2-primary));
+  color: var(--p2-cta-ink, var(--p2-on-primary));
+}
+
+.iah__btn--primary:hover:not(:disabled) {
+  background: var(--p2-cta-hover, var(--p2-primary));
+}
+
+.iah__btn--danger {
+  color: var(--p2-danger, var(--state-danger, var(--p2-ink)));
+}
+
+.iah__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-subtle);
+  color: var(--p2-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.iah__pill--ok {
+  border-color: color-mix(in srgb, var(--state-done, var(--p2-ink)) 36%, transparent);
+  background: color-mix(in srgb, var(--state-done, var(--p2-ink)) 12%, transparent);
+  color: var(--state-done, var(--p2-ink));
+}
+
+.iah__pill--warn {
+  border-color: color-mix(in srgb, var(--state-attention, var(--p2-ink)) 36%, transparent);
+  background: color-mix(in srgb, var(--state-attention, var(--p2-ink)) 12%, transparent);
+  color: var(--state-attention, var(--p2-ink));
+}
+
+.iah__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.iah__model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.iah__model-row > .gms-wrap {
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 0;
+}
+
+.iah__notice {
+  margin: 0;
+  color: var(--p2-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.iah__notice--error {
+  color: var(--p2-danger, var(--state-danger, var(--p2-ink)));
+}
+
+.iah__agents {
+  display: grid;
+  border: 1px solid var(--p2-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--p2-surface);
+}
+
+.iah-agent {
+  border-bottom: 1px solid var(--p2-border);
+}
+
+.iah-agent:last-child {
+  border-bottom: 0;
+}
+
+.iah-agent__summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.iah-agent__icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-sheet);
+  color: var(--p2-ink);
+}
+
+.iah-agent__info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.iah-agent__name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.iah-agent__name {
+  color: var(--p2-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.iah-agent__desc {
+  color: var(--p2-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iah-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-subtle);
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iah-switch[aria-checked='true'] {
+  border-color: transparent;
+  background: var(--p2-cta-bg, var(--p2-primary));
+}
+
+.iah-switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--p2-ink);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iah-switch[aria-checked='true'] .iah-switch__thumb {
+  background: var(--p2-cta-ink, var(--p2-on-primary));
+  transform: translateX(16px);
+}
+
+.iah-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.iah-agent__expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--p2-muted);
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iah-agent__expand:hover {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+
+.iah-agent__chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iah-agent__expand[aria-expanded='true'] .iah-agent__chevron {
+  transform: rotate(180deg);
+}
+
+.iah-agent__panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px 60px;
+  border-top: 1px solid var(--p2-border);
+  background: var(--p2-sheet);
+}
+
+.iah-agent__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.iah-field {
+  display: grid;
+  gap: 6px;
+}
+
+.iah-field__label {
+  color: var(--p2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.iah-seg {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  border: 1px solid var(--p2-border);
+  border-radius: 9px;
+  background: var(--p2-surface);
+}
+
+.iah-seg button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--p2-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.iah-seg button[aria-pressed='true'] {
+  background: var(--p2-subtle);
+  color: var(--p2-ink);
+}
+
+.iah-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px;
+  border: 1px solid var(--p2-border);
+  border-radius: 9px;
+  background: var(--p2-surface);
+}
+
+.iah-stepper button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--p2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.iah-stepper button:hover:not(:disabled) {
+  background: var(--p2-hover);
+}
+
+.iah-stepper span {
+  min-width: 24px;
+  text-align: center;
+  color: var(--p2-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.iah-install {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-surface);
+}
+
+.iah-install__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--p2-muted);
+}
+
+.iah-install__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--p2-ink);
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.iah-install__link:hover {
+  text-decoration: underline;
+}
+
+.iah-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--p2-border);
+  border-radius: 8px;
+  background: var(--p2-sheet);
+}
+
+.iah-cmd code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  color: var(--p2-ink);
+  font: 500 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.iah-hosts {
+  display: grid;
+  gap: 10px;
+}
+
+.iah-host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-surface);
+}
+
+.iah-host__main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.iah-host__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--p2-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.iah-host__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--p2-muted);
+  font-size: 12px;
+}
+
+.iah-remote {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--p2-border);
+}
+
+.iah-remote summary {
+  color: var(--p2-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.iah-remote__body {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.iah-remote__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.iah-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-surface);
+  color: var(--p2-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.iah-chip[aria-pressed='true'] {
+  border-color: var(--p2-ink);
+  background: var(--p2-subtle);
+  color: var(--p2-ink);
+}
+
+.iah-codes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iah-codes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--p2-border);
+  border-radius: 8px;
+  background: var(--p2-surface);
+  color: var(--p2-muted);
+  font-size: 12px;
+}
+
+.iah__routing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-surface);
+}
+.iah__routing-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.iah__routing-label strong {
+  color: var(--p2-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.iah__routing-label span {
+  color: var(--p2-muted);
+  font-size: 12px;
+}
+.iah__result {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--state-done, var(--p2-ink)) 36%, var(--p2-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--state-done, var(--p2-ink)) 9%, var(--p2-surface));
+  color: var(--p2-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.iah__result--error {
+  border-color: color-mix(in srgb, var(--p2-danger, var(--state-danger, var(--p2-ink))) 40%, var(--p2-border));
+  background: color-mix(in srgb, var(--p2-danger, var(--state-danger, var(--p2-ink))) 8%, var(--p2-surface));
+}
+.iah__spin {
+  animation: iah-spin 900ms linear infinite;
+}
+@keyframes iah-spin {
+  to { transform: rotate(360deg); }
+}
+.iah-agent__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .iah-agent__summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .iah-agent__panel {
+    padding-left: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iah__btn,
+  .iah-switch,
+  .iah-switch__thumb,
+  .iah-agent__expand,
+  .iah-agent__chevron,
+  .iah__spin {
+    animation: none;
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .iah__btn,
+:root[data-reduced-motion='true'] .iah-switch,
+:root[data-reduced-motion='true'] .iah-switch__thumb,
+:root[data-reduced-motion='true'] .iah-agent__expand,
+:root[data-reduced-motion='true'] .iah-agent__chevron,
+:root[data-reduced-motion='true'] .iah__spin {
+  animation: none;
+  transition: none;
+}

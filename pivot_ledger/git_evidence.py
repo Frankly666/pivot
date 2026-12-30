@@ -1,4 +1,3 @@
-"""Private code evidence: one staged, bounded snapshot per exact Job fence."""
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +12,7 @@ STAGED_KIND = "git_snapshot_staged"
 def context(projects, task, job, worker_id):
     if (task is None or job is None or task.session_id != "user:primary" or task.access != "worktree"
             or job.task_id != task.id or job.worker_id != worker_id
-            or job.envelope.get("access") != "worktree" or job.envelope.get("executor") != "claude-code"):
+            or job.envelope.get("access") != "worktree" or job.envelope.get("executor") not in {"claude-code", "codex"}):
         return None
     pin = task_pin(job, task)
     project = (projects or {}).get(pin["key"]) if pin else None
@@ -28,7 +27,6 @@ def stage_id(job_id, fence):
 
 
 def stage_snapshot(task, job, digest, capture):
-    """Build pending evidence metadata inside the same lease/Job lock as registration."""
     now = utcnow()
     return S.Event(id=stage_id(job.id, job.fencing_token), task_id=task.id, job_id=job.id,
                    kind=STAGED_KIND, notify=False, actor=job.worker_id, summary="",
@@ -39,7 +37,6 @@ def stage_snapshot(task, job, digest, capture):
 
 
 def accepted_pointer(db, task, job):
-    """Called only after the ordinary completed receipt passes the kernel guard."""
     row = db.get(S.Event, stage_id(job.id, job.fencing_token))
     if (row and job.iteration == task.iteration
             and job.envelope.get("revision") == task.dispatch_spec.get("requirements", {}).get("revision")

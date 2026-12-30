@@ -25,6 +25,10 @@
  * `NativeChatRowContentMetrics` that these kernel rows can prove.
  */
 import type { OrcaChatMessage, OrcaTurnTiming } from './orcaChatAdapter'
+import { orcaTurnFold, turnBarRows } from './orcaTurnSlotHelpers'
+import { markBarJoins, markContinuations, rendersProse } from './orcaTurnSlotJoins'
+
+export { orcaTurnFold, orcaTurnAnswerRows } from './orcaTurnSlotHelpers'
 
 export type OrcaTranscriptRow =
   | { readonly kind: 'message'; readonly message: OrcaChatMessage; readonly id: string; readonly turnKey?: string | undefined }
@@ -75,264 +79,6 @@ export function orcaTurnKeys(rows: readonly OrcaTranscriptRow[]): (string | unde
   })
 }
 
-/** Orca `nativeChatTurnBarRows`: one bar at each turn's first row. The bar's
- * `above` is for a provider-opened turn whose opener is not loaded in this
- * conversation; a kernel `turn_id` (trn_…) never equals the user message id,
- * so the prompt's presence, not the id equality, decides where its bar draws. */
-function turnBarRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): Map<string, { index: number; above: boolean }> {
-  const bars = new Map<string, { index: number; above: boolean }>()
-  const prompted = new Set<string>()
-  rows.forEach((row, index) => {
-    const key = keys[index]
-    if (key !== undefined && row.kind === 'message' && row.message.role === 'user') prompted.add(key)
-  })
-  keys.forEach((key, index) => {
-    if (key !== undefined && !bars.has(key)) {
-      // A user row in the same turn is that turn's prompt; Orca's clock runs
-      // beneath it (`NativeChatWorkingStatus.tsx:47`). Only a turn whose first
-      // rows have no prompt of their own gets an above-row bar.
-      bars.set(key, { index, above: !prompted.has(key) })
-    }
-  })
-  return bars
-}
-
-/** `nativeChatRowRendersProse` for the kernel's row shapes. */
-const rendersProse = (row: OrcaTranscriptRow): boolean =>
-  row.kind === 'message' && row.message.role !== 'user' && (row.message.text.length > 0 || row.message.tools.length > 0)
-
-/** `nativeChatTurnFoldRow.draws`: an invisible row cannot justify disclosure. */
-const draws = (row: OrcaTranscriptRow): boolean =>
-  row.kind !== 'message' || row.message.role === 'user' || rendersProse(row)
-
-/** `nativeChatTurnFoldRow`: the kernel has no plan/question/hook blocks, so
- * `endsAnswer` is a person's prompt, `replyEnd` an assistant's prose, and
- * `outlivesTurn` the roster/task row that outlives its turn. */
-interface FoldRow {
-  readonly turnKey: string | undefined
-  readonly role: string
-  readonly rendersProse: boolean
-  readonly draws: boolean
-  readonly outlivesTurn: boolean
-  readonly endsAnswer: boolean
-  readonly replyEnd: 'words' | 'work' | undefined
-}
-function orcaFoldRows(rows: readonly OrcaTranscriptRow[], keys: readonly (string | undefined)[]): FoldRow[] {
-  return rows.map((row, index) => {
-    const role = row.kind === 'message' ? row.message.role : 'tool'
-    const prose = rendersProse(row)
-    const userPrompt = row.kind === 'message' && row.message.role === 'user'
-    // Orca's `deriveTurnFoldRow.replyEnd` is undefined for a reasoning row;
-    // only an assistant's spoken reply ends on words/work.
-    const replyEnd = row.kind === 'message' && row.message.role === 'assistant' && prose
-      ? (row.message.tools.length > 0 ? 'work' : 'words') : undefined
-    return {
-      turnKey: keys[index],
-      role,
-      rendersProse: prose,
-      draws: draws(row),
-      outlivesTurn: row.kind === 'roster',
-      endsAnswer: userPrompt,
-      replyEnd,
-    }
-  })
-}
-
-/** Orca `nativeChatTurnAnswerRows`: the last assistant prose per turn, prose
- * before a steer, back-to-back replies within a turn, and the prose pieces of
- * one reply split by thinking show or fold together. Answers never fold.
- * `lastThought` / `splitFrom` are Orca's
- * `native-chat-turn-fold.ts:229-280`; reasoning rows are NOT answers, so a
- * settled, unexpanded turn folds them behind its status anchor (C7). */
-export function orcaTurnAnswerRows(folds: readonly FoldRow[]): Set<number> {
-  const answers = new Set<number>()
-  const latest = new Map<string, number>()
-  const previousDrawn = new Map<string, number>()
-  const lastThought = new Map<string, number>()
-  const splitFrom = new Map<number, number>()
-  for (const [index, row] of folds.entries()) {
-    const key = row.turnKey
-    if (key === undefined) continue
-    const answer = latest.get(key)
-    const previous = previousDrawn.get(key)
-    if (answer !== undefined && row.endsAnswer) {
-      answers.add(answer)
-      latest.delete(key)
-    }
-    if (row.draws && row.role === 'reasoning') lastThought.set(key, index)
-    else if (row.draws && !row.outlivesTurn) {
-      // Back-to-back replies within a turn all stay visible; a reply that work
-      // follows folds. Orca's `splitFrom` keeps the two pieces of one reply
-      // split by thinking together, so the thinking row does not strand the
-      // answer's earlier piece in the fold.
-      if (previous !== undefined && folds[previous]?.replyEnd === 'words' && row.replyEnd) {
-        if ((lastThought.get(key) ?? -1) > previous) splitFrom.set(index, previous)
-        else answers.add(previous)
-      }
-      previousDrawn.set(key, index)
-    }
-    // Orca's `isCandidate`: only rendered assistant prose (or a system failure,
-    // which Pivot2's kernel rows cannot prove) can be an answer; reasoning is
-    // work inside the turn.
-    if (row.rendersProse && row.role === 'assistant') latest.set(key, index)
-  }
-  for (const index of latest.values()) answers.add(index)
-  // Orca's "later piece -> earlier piece of one reply split by thinking; the
-  // pieces show or fold together". Only PROSE pieces are retained here: adding
-  // the thought itself to `answers` would draw it in the collapsed settled turn.
-  for (const answer of answers) {
-    const piece = splitFrom.get(answer)
-    if (piece !== undefined) answers.add(piece)
-  }
-  return answers
-}
-
-/** Orca's `nativeChatTurnFold`: a settled turn hides its work behind the
- * answer + roster rows, and offers disclosure only when it really hides rows. */
-export function orcaTurnFold(input: {
-  readonly rows: readonly OrcaTranscriptRow[]
-  readonly turnKeys: readonly (string | undefined)[]
-  readonly settledTurnKeys: ReadonlySet<string>
-  readonly expandedTurnKeys: ReadonlySet<string>
-}): { foldedRows: ReadonlySet<number>; foldableTurnKeys: ReadonlySet<string> } {
-  const { rows, turnKeys, settledTurnKeys, expandedTurnKeys } = input
-  const folds = orcaFoldRows(rows, turnKeys)
-  const answers = orcaTurnAnswerRows(folds)
-  // Orca's `lastWorkByTurn` only exists to decide whether a FAILED HOOK after
-  // the last work stays outside the fold (`row.failedHook && index > lastWork`).
-  // Pivot2 has no failed hooks, so that clause never retains a row: a settled,
-  // unexpanded turn folds every drawing row except its answers and the rows that
-  // outlive it. Reasoning is work, not an answer, so it folds too (C7).
-  const foldedRows = new Set<number>()
-  const foldableTurnKeys = new Set<string>()
-  for (const [index, row] of folds.entries()) {
-    const { turnKey } = row
-    // User anchors and durable task/roster reports remain outside the fold;
-    // no-prose turns fold wholly behind the status anchor.
-    if (turnKey === undefined || row.role === 'user' || !row.draws ||
-      row.outlivesTurn || !settledTurnKeys.has(turnKey)) continue
-    if (answers.has(index)) continue
-    foldableTurnKeys.add(turnKey)
-    if (!expandedTurnKeys.has(turnKey)) foldedRows.add(index)
-  }
-  return { foldedRows, foldableTurnKeys }
-}
-
-/** The row-fact subset of Orca's `NativeChatRowContentMetrics`
- * (`native-chat-row-height-estimate.ts:18-31,117-150`). The kernel publishes
- * text, tool calls and one durable roster row per dispatched turn; it has no
- * image blocks or provider frame blocks. `textLines` is Orca's
- * `estimateNativeChatTextLines(markdown, 96)` at the default typography. */
-interface OrcaRowMetrics {
-  readonly role: string
-  readonly textLines: number
-  readonly imageCount: number
-  readonly toolCount: number
-  readonly subagentGroupCount: number
-  readonly backgroundTaskCount: number
-}
-function orcaRowMetrics(row: OrcaTranscriptRow): OrcaRowMetrics {
-  if (row.kind === 'roster') {
-    return { role: 'tool', textLines: 0, imageCount: 0, toolCount: 0, subagentGroupCount: 1, backgroundTaskCount: 0 }
-  }
-  if (row.kind === 'run') {
-    return { role: 'tool', textLines: 0, imageCount: 0, toolCount: row.calls.length, subagentGroupCount: 0, backgroundTaskCount: 0 }
-  }
-  const message = row.message
-  return {
-    role: message.role,
-    textLines: estimateOrcaTextLines(message.text),
-    imageCount: 0,
-    toolCount: message.tools.length,
-    subagentGroupCount: 0,
-    backgroundTaskCount: 0,
-  }
-}
-
-/** Orca's `estimateNativeChatTextLines` (wrapped display lines, min 1 per
- * source line) with its default `charsPerLine: 96`; the kernel's prose is
- * already the markdown `nativeChatProseToMarkdown` would produce. */
-function estimateOrcaTextLines(markdown: string, charsPerLine = 96): number {
-  if (!markdown.length) return 0
-  let lines = 0
-  let lineStart = 0
-  for (let index = 0; index <= markdown.length; index += 1) {
-    if (index === markdown.length || markdown.charCodeAt(index) === 10) {
-      lines += Math.max(1, Math.ceil((index - lineStart) / charsPerLine))
-      lineStart = index + 1
-    }
-  }
-  return lines
-}
-
-const drawsWork = (metrics: OrcaRowMetrics): boolean =>
-  metrics.toolCount + metrics.subagentGroupCount + metrics.backgroundTaskCount > 0
-/** Orca's `nativeChatMetricsDrawProse`, `...EndOnWork`, `...DrawOnlyWork`. */
-const metricsDrawProse = (metrics: OrcaRowMetrics): boolean =>
-  metrics.role !== 'reasoning' && (metrics.textLines > 0 || metrics.imageCount > 0)
-const metricsEndOnWork = (metrics: OrcaRowMetrics): boolean =>
-  metrics.role === 'reasoning' ||
-  ((metrics.role === 'assistant' || metrics.role === 'system') && drawsWork(metrics))
-const metricsDrawOnlyWork = (metrics: OrcaRowMetrics): boolean =>
-  metrics.role === 'reasoning' || (!metricsDrawProse(metrics) && drawsWork(metrics))
-
-/** Orca's `nativeChatSlotEndsOnBar` (`native-chat-activity-row-joins.ts:54-61`).
- * Pivot2 has no turn diffs, receipts or opened pull requests. */
-function orcaSlotEndsOnBar(slot: OrcaTurnSlot): boolean {
-  return slot.status !== null && (slot.statusAbove !== true || !slot.drawsRow)
-}
-
-/** Orca's `opensJoined` (`native-chat-turn-bar-joins.ts:24-47`): the slot
- * opens on a work row of this turn (kernel roster/task rows stand in for
- * Orca's subagent group / background task rows). No compaction boundary,
- * item notes, bot updates or receipts exist in Pivot2. */
-function orcaOpensJoined(slot: OrcaTurnSlot | undefined, ownBar: boolean, turnKey: string | undefined): boolean {
-  if (!slot || !(ownBar || slot.status === null || slot.statusAbove !== true) || !slot.drawsRow) return false
-  // Pivot2's transcript has no "New" marker or timed rows between slots, so
-  // `nativeChatBarDrawsJoin` is true for every `barJoinsBelow` here.
-  return slot.turnKey === turnKey && metricsDrawOnlyWork(orcaRowMetrics(slot.row))
-}
-
-/** Orca's `markNativeChatTurnBarJoins` (`native-chat-turn-bar-joins.ts:66-88`). */
-function markBarJoins(slots: readonly OrcaTurnSlot[]): void {
-  slots.forEach((slot, index) => {
-    if (slot.status === null) return
-    const joins = slot.statusAbove === true && slot.drawsRow
-      ? orcaOpensJoined(slot, true, slot.turnKey)
-      : orcaSlotEndsOnBar(slot) && orcaOpensJoined(slots[index + 1], false, slot.turnKey)
-    if (joins) slot.barJoinsBelow = true
-  })
-}
-
-/** Orca's `endsWorkAboveReply` (`native-chat-activity-row-joins.ts:64-77`). */
-function orcaEndsWorkAboveReply(slot: OrcaTurnSlot, next: OrcaTurnSlot): boolean {
-  return slot.drawsRow &&
-    (slot.status === null || slot.statusAbove === true) &&
-    metricsEndOnWork(orcaRowMetrics(slot.row)) &&
-    metricsDrawProse(orcaRowMetrics(next.row))
-}
-
-/** Orca's `markNativeChatTurnContinuations` (`native-chat-activity-row-joins.ts:84-110`):
- * the row's next assistant step sits 8px below rather than a whole column
- * gap below. `NativeChatTranscriptRow.tsx:177-188` draws `-mb-2` for a
- * continuation that does not `endsBlock`, does not hold its response's
- * actions in a settled turn, and has no "New" line below (Pivot2 has none). */
-function markContinuations(slots: readonly OrcaTurnSlot[], turnIsOpen: (key: string) => boolean): void {
-  for (let index = 0; index < slots.length - 1; index += 1) {
-    const slot = slots[index]!
-    const next = slots[index + 1]!
-    if (slot.turnKey === undefined || next.turnKey !== slot.turnKey ||
-      !(next.row.kind === 'message' && (next.row.message.role === 'assistant' || next.row.message.role === 'reasoning')) ||
-      !next.drawsRow) continue
-    slot.continuesTurn = true
-    if ((slot.row.kind === 'message' && slot.row.message.role === 'user') ||
-      orcaSlotEndsOnBar(slot) ||
-      (turnIsOpen(slot.turnKey) && orcaEndsWorkAboveReply(slot, next))) slot.endsBlock = true
-  }
-}
-
-/** Build Orca's transcript slots: status at the first row of each turn,
- * settled folding, answer retention and continuation joins. */
 export function buildOrcaTurnSlots(input: {
   readonly rows: readonly OrcaTranscriptRow[]
   readonly timings: readonly OrcaTurnTiming[]
@@ -342,9 +88,7 @@ export function buildOrcaTurnSlots(input: {
   const turnKeys = orcaTurnKeys(rows)
   const bars = turnBarRows(rows, turnKeys)
   const byTurn = new Map(timings.map((timing) => [timing.turnId, timing]))
-  const settledTurnKeys = new Set(
-    timings.filter((timing) => timing.workedSeconds !== null).map((timing) => timing.turnId),
-  )
+  const settledTurnKeys = new Set(timings.filter((timing) => timing.workedSeconds !== null).map((timing) => timing.turnId))
   const { foldedRows, foldableTurnKeys } = orcaTurnFold({ rows, turnKeys, settledTurnKeys, expandedTurnKeys })
   const workingTurnKey = timings.find((timing) => timing.workedSeconds === null)?.turnId
   const slots: OrcaTurnSlot[] = rows.map((row, index) => {
@@ -352,31 +96,17 @@ export function buildOrcaTurnSlots(input: {
     const folded = foldedRows.has(index)
     const bar = turnKey !== undefined ? bars.get(turnKey) : undefined
     const status = bar?.index === index ? byTurn.get(turnKey!) ?? null : null
-    // Orca's `statusAbove`: only provider-opened turns (no prompt) put the bar
-    // above the first row; the kernel's turn_id never equals the prompt's id.
-    const statusAbove = status !== null && bar?.above === true
-    return {
-      row,
-      index,
-      turnKey,
-      status,
-      statusAbove,
-      folded,
-      drawsRow: !folded,
-      turnFolds: turnKey !== undefined && foldableTurnKeys.has(turnKey),
-      activeTurnIsWorking: turnKey !== undefined && turnKey === workingTurnKey,
-    }
+    return { row, index, turnKey, status, statusAbove: status !== null && bar?.above === true,
+      folded, drawsRow: !folded, turnFolds: turnKey !== undefined && foldableTurnKeys.has(turnKey),
+      activeTurnIsWorking: turnKey !== undefined && turnKey === workingTurnKey }
   })
-  // A folded row still draws its turn's status bar, as Orca's slot does.
   const drawn = slots.filter((slot) => slot.drawsRow || slot.status)
-  // Orca's `endsResponse`: one action holder per turn, its last drawn
-  // assistant row with words (`native-chat-transcript-slots.ts:277-313`).
   const lastWordsByTurn = new Map<string, OrcaTurnSlot>()
   for (const slot of drawn) {
     slot.endsResponse = false
     if (slot.turnKey === undefined || !slot.drawsRow ||
       !(slot.row.kind === 'message' && slot.row.message.role === 'assistant')) continue
-    if (metricsDrawProse(orcaRowMetrics(slot.row))) lastWordsByTurn.set(slot.turnKey, slot)
+    if (rendersProse(slot.row)) lastWordsByTurn.set(slot.turnKey, slot)
   }
   for (const slot of lastWordsByTurn.values()) slot.endsResponse = true
   markBarJoins(drawn)

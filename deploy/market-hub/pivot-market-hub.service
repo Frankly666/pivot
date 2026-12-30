@@ -1,0 +1,27 @@
+[Unit]
+Description=Pivot Standalone Marketplace Hub (Registry v1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pivot-hub
+Group=pivot-hub
+Environment=HUB_BIND=127.0.0.1
+Environment=HUB_PORT=18790
+Environment=HUB_PUBLISH_TOKEN_FILE=/etc/pivot-market-hub/publish.key
+Environment=HUB_DATA_DIR=/srv/pivot-market-hub/catalog
+Environment="HUB_NAME=Pivot 独立商城 Hub"
+Environment=HUB_PUBLIC_BASE=https://your-domain.example.com/market-hub
+ExecStart=/opt/pivot-python-3.12.16/bin/python3.12 -u /opt/pivot-market-hub/server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/opt/pivot-market-hub /etc/pivot-market-hub
+ReadWritePaths=/srv/pivot-market-hub/catalog
+
+[Install]
+WantedBy=multi-user.target

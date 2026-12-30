@@ -18,7 +18,14 @@ const shellCss = readFileSync(new URL('../src/styles/multica-shell.css', import.
 const missionCss = readFileSync(new URL('../src/styles/mission.css', import.meta.url), 'utf8')
 const designSystem = readFileSync(new URL('../src/styles/design-system.css', import.meta.url), 'utf8')
 const layoutTokens = readFileSync(new URL('../src/styles/layout-tokens.css', import.meta.url), 'utf8')
-const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+const chrome = [
+  '../src/features/shell/MulticaChrome.tsx',
+  '../src/features/shell/MulticaChromeRail.tsx',
+  '../src/features/shell/MulticaChromeWorkPanel.tsx',
+  '../src/features/shell/MulticaChromeWorkOptions.tsx',
+  '../src/features/shell/MulticaChromePageHeader.tsx',
+  '../src/features/shell/multicaChromeTypes.ts',
+].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const stage = readFileSync(new URL('../src/features/mission/MissionControlStage.tsx', import.meta.url), 'utf8')
 const appShell = readFileSync(new URL('../src/features/shell/AppShell.tsx', import.meta.url), 'utf8')
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
@@ -198,7 +205,8 @@ describe('Mobile board · same data and actions as the desktop shell', () => {
     expect(html.match(/data-work-project="project:demo\/mobile"/g)).toHaveLength(1)
     expect(html.match(/aria-label="快捷输入"/g)).toHaveLength(1)
     expect(html.match(/aria-label="展开完整派活"/g)).toHaveLength(1)
-    expect(html.match(/data-full-dispatch/g)).toHaveLength(1)
+    expect(html.match(/data-float-dispatch/g)).toHaveLength(1)
+    expect(html.match(/data-full-dispatch/g)).toHaveLength(2)
     expect(html).not.toContain('data-mission-card-id="tsk_1"')
   })
   it('keeps the running column free of a second quick-dispatch control at both widths', () => {
@@ -275,7 +283,8 @@ describe('SA-41 · Multica fluid board geometry', () => {
     expect(stage).toContain('onSend={send}')
     expect(stage).toContain('dispatch.stopTurn(turnId)')
     expect(stage).toContain('<OrcaChatHost')
-    expect(stage).toContain('toggleArchive={() => setArchivedCollapsed')
+    expect(stage).toContain('const toggleArchive = useCallback(() => setArchivedCollapsed')
+    expect(stage).toContain('toggleArchive={section.includeArchive ? toggleArchive : undefined}')
     expect(stage).toContain("buildMissionProjection(viewItems, 'all', searchQuery, view.gates)")
     expect(stage).toContain('WORK_VIEW_META[activeView].filter')
     expect(stage).toContain('activeProjectId')

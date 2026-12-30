@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { WorkItemDto } from '../../contracts/api'
 import { readGitFile, readGitListing, type GitFileBody, type GitFileEntry, type GitSnapshot } from '../../contracts/gitEvidence'
 import { TransportError, type KernelTransport } from '../../lib/transport'
+import { gitEvidenceKey } from '../../lib/taskLedgerFields'
 
 const noRows: readonly GitSnapshot[] = []
 const denied = (cause: unknown) => cause instanceof TransportError && [401, 403, 404].includes(cause.status)
@@ -13,9 +14,7 @@ type Loaded = { selection: Selection; attempt: number; value?: GitFileBody; fail
 export function useTaskGitEvidence(item: WorkItemDto | null, connected: boolean, transport: KernelTransport) {
   const taskId = connected && item?.access === 'worktree' && item.session_id === 'user:primary' ? item.id : ''
   const repo = taskId ? item?.repo : null
-  const lease = item?.active_job
-  const key = taskId && repo ? JSON.stringify([taskId, repo, item?.session_id, item?.iteration,
-    lease?.job_id, lease?.attempts, lease?.fencing_token]) : ''
+  const key = taskId && repo ? gitEvidenceKey(item!, taskId, repo) : ''
   const version = key ? item?.updated_at : undefined
   const [listing, list] = useState<{ key: string; rows: readonly GitSnapshot[] }>()
   const [selection, choose] = useState<Selection>()

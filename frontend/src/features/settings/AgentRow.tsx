@@ -1,5 +1,5 @@
 import { AppearanceSelect } from './appearanceControls'
-import { buildModelOptions } from './modelOptionGroups'
+import { GroupedModelSelect } from './GroupedModelSelect'
 import { AgentGuide, type Detection, type Recheck } from './AgentDetection'
 import { GUIDES } from './executorCatalog'
 import { isLocalTool } from './workerReadiness'
@@ -193,14 +193,16 @@ export function AgentRow({ id, initial, models, transport, connected, open, dete
           <fieldset disabled={busy}>
             <div className="agent-fields">
               {(['model', 'fallback_model'] as const).map((key) => (
-                <label key={key}>{key === 'model' ? '执行模型' : '备用模型'}
-                  <AppearanceSelect ariaLabel={key === 'model' ? '执行模型' : '备用模型'}
-                    value={draft[key]} disabled={!models.length || busy} minMenuWidth={280}
-                    searchable searchPlaceholder="搜索模型…"
-                    options={buildModelOptions([saved[key], draft[key], ...models])}
+                <div className="agent-field" key={key}><span>{key === 'model' ? '执行模型' : '备用模型'}</span>
+                  <GroupedModelSelect
+                    role="worker"
+                    ariaLabel={key === 'model' ? '执行模型' : '备用模型'}
+                    value={draft[key]}
+                    disabled={!models.length || busy}
+                    models={[...new Set([saved[key], draft[key], ...models].filter(Boolean))]}
                     onChange={(value) => change({ [key]: value })}
                   />
-                </label>
+                </div>
               ))}
               <label>思考强度
                 <AppearanceSelect ariaLabel="思考强度" value={draft.effort} disabled={busy}

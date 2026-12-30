@@ -1,15 +1,20 @@
-import { CheckCircle2, FileText } from 'lucide-react'
+import { CheckCircle2, FileText, RotateCcw } from 'lucide-react'
 import { isSafeLink } from '../../lib/markdown'
 import { displaySummary, cleanMarkdownSnippet, isRedundantGateSummary } from './summaryText'
 import { memo } from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import { eventLabel, formatClock } from '../../lib/labels'
 import { type PluggableList } from 'unified'
-import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../vendor/orca/src/shared/markdown/comment-markdown-remark-plugins'
+import { commentMarkdownRemarkPlugins, doubleTildeStrikethrough } from '../../shared/orca/markdownPlugins'
+import { isSafeImageSrc } from '../../ui/attachmentPreview'
+import { ChatMarkdownImage } from '../../ui/ChatMarkdownImage'
 import { CopyButton } from './CopyButton'
+import { MarkdownCode } from './MarkdownCodeBlock'
 import { PromptBubble } from './PromptBubble'
 import { type OrcaChatMessage } from './orcaChatAdapter'
 import { isProbeMarkerPath } from './EventEvidence'
+import { StickyTableScroll } from '../../ui/StickyTableScroll'
+import { useSmoothStream } from '../../ui/useSmoothStream'
 import './orcaMessage.css'
 
 export function chatEventLabel(kind: string) {
@@ -27,6 +32,8 @@ function eventTone(kind: string, superseded?: boolean): 'danger' | 'ok' | 'activ
 
 // Stable renderer props let unchanged messages skip parsing on stream updates.
 const ReactMarkdown = memo(Markdown)
+const markdownUrlTransform = (url: string, key: string) =>
+  key === 'src' ? (isSafeImageSrc(url) ? url.trim() : '') : defaultUrlTransform(url)
 
 /** Orca's markdown stack, used unchanged: `commentMarkdownRemarkPlugins`
  * (shared/markdown/comment-markdown-remark-plugins.ts:8-12) spreads
@@ -42,28 +49,7 @@ const COMMENT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   doubleTildeStrikethrough,
 ]
 
-type MarkdownCodeProps = React.HTMLAttributes<HTMLElement> & {
-  readonly inline?: boolean
-  readonly node?: { readonly properties?: Record<string, unknown> }
-}
-
-function MarkdownCode({ children, className, inline }: MarkdownCodeProps) {
-  const text = String(children ?? '').replace(/\n$/, '')
-  const language = typeof className === 'string' && className.match(/language-([^\s]+)/)?.[1]
-  // react-markdown v10 no longer types `inline`, while older versions passed it.
-  // The newline/className fallback keeps fenced blocks recognizable across both.
-  const fenced = inline === false || Boolean(language) || String(children ?? '').includes('\n')
-  if (!fenced) return <code dir="ltr" className="rounded bg-accent px-1.5 py-0.5 font-mono text-[0.92em] [overflow-wrap:anywhere]">{children}</code>
-  return (
-    <div className="md-code" data-lang={language || undefined}>
-      <div className="md-code__header">
-        <span className="md-code__lang">{language || '纯文本'}</span>
-        <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
-      </div>
-      <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
-    </div>
-  )
-}
+type MarkdownCodeProps = React.ComponentProps<typeof MarkdownCode>
 
 /** Orca's `createDocumentCommentMarkdownComponents`
  * (comment-markdown-element-renderers.tsx:252-338) + the chat's
@@ -76,7 +62,7 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   p: ({ children }: { children?: React.ReactNode }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
     !href || !isSafeLink(href) ? <>{children}</> : <a href={href} target="_blank" rel="noreferrer" className="break-all text-primary underline underline-offset-2 hover:text-primary/80">{children}</a>,
-  img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
+  img: ({ src, alt }: { src?: string; alt?: string }) => <ChatMarkdownImage src={src} alt={alt} />,
   ul: ({ children }: { children?: React.ReactNode }) => <ul className="my-2.5 ms-5 list-disc space-y-0.75">{children}</ul>,
   ol: ({ children, start }: { children?: React.ReactNode; start?: number }) => <ol start={start} className="my-2.5 ms-5 list-decimal space-y-0.75">{children}</ol>,
   li: ({ children }: { children?: React.ReactNode }) => <li className="[&>input]:pointer-events-none">{children}</li>,
@@ -91,9 +77,9 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
   pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   code: (props: MarkdownCodeProps) => <MarkdownCode {...props} />,
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border/60">
-      <table className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
-    </div>
+    <StickyTableScroll className="my-3 max-w-full rounded-md border border-border/60">
+      <table style={{ width: '100%' }} className="min-w-full border-collapse text-[13px] [&_td]:border [&_td]:border-border/50 [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-border/50 [&_th]:bg-muted/60 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold">{children}</table>
+    </StickyTableScroll>
   ),
   th: ({ style, colSpan, rowSpan, children }: { style?: React.CSSProperties; colSpan?: number; rowSpan?: number; children?: React.ReactNode }) =>
     <th style={style} colSpan={colSpan} rowSpan={rowSpan}>{children}</th>,
@@ -107,14 +93,75 @@ const DOCUMENT_MARKDOWN_COMPONENTS = {
  * `NativeChatUserMessageFold`'s `-mx-3.5 px-3.5` wrapper. Pivot2 has no
  * image/text attachments or long-prompt fold state, so those wrappers draw
  * their `children` as Orca does when nothing folds. */
+function formatWorkedMeta(seconds?: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return ''
+  if (seconds < 60) return `已工作 ${seconds} 秒`
+  const mins = Math.floor(seconds / 60)
+  const rem = seconds % 60
+  return rem ? `已工作 ${mins} 分 ${rem} 秒` : `已工作 ${mins} 分钟`
+}
+
+function AssistantMessageBody({
+  text, streaming, reveal, hideCopy, workedSeconds, onRegenerate, latest,
+}: {
+  readonly text: string
+  readonly streaming: boolean
+  readonly reveal: boolean
+  readonly hideCopy: boolean
+  readonly workedSeconds?: number | null
+  readonly onRegenerate?: () => void
+  readonly latest?: boolean
+}) {
+  const smoothed = useSmoothStream(text, streaming || reveal)
+  const meta = !streaming && !smoothed.streaming ? formatWorkedMeta(workedSeconds) : ''
+  const showBar = !streaming && !hideCopy && text.trim().length > 0
+  return (
+    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined} data-latest={latest || undefined}>
+      <div className="native-chat-markdown text-sm break-words">
+        {smoothed.streaming ? (
+          <p className="my-2.5 first:mt-0 last:mb-0 whitespace-pre-wrap">
+            {smoothed.stable}
+            {smoothed.tail && <span className="p2-stream-tail">{smoothed.tail}</span>}
+          </p>
+        ) : (
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>
+        )}
+      </div>
+      {showBar && (
+        <div className="orca-msg-actions">
+          <CopyButton className="orca-message__copy" text={text} label="复制回答" copiedLabel="已复制回答" />
+          {onRegenerate && (
+            <button type="button" className="orca-msg-action" onClick={onRegenerate} aria-label="重新生成" title="重新生成">
+              <RotateCcw size={12} aria-hidden />
+              <span>重新生成</span>
+            </button>
+          )}
+          {meta && <span className="orca-msg-actions__meta">{meta}</span>}
+        </div>
+      )}
+      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
+    </div>
+  )
+}
+
 export function OrcaMessageRow({
-  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false,
+  message, conclusion, artifactCount = 0, onOpenDeliverables, streaming = false, reveal = false, hideCopy = false, workedSeconds, onRegenerate, onReedit, onEditSubmit, editHint, allowAttachmentEdit, onRetry, forceShowActions,
 }: {
   readonly message: OrcaChatMessage
   readonly conclusion?: 'delivered' | 'reply'
   readonly artifactCount?: number
   readonly onOpenDeliverables?: () => void
   readonly streaming?: boolean
+  readonly reveal?: boolean
+  readonly hideCopy?: boolean
+  readonly workedSeconds?: number | null
+  readonly onRegenerate?: () => void
+  readonly onReedit?: (text: string) => void
+  readonly onEditSubmit?: (nextText: string, keptHandles: readonly string[]) => void | Promise<void>
+  readonly editHint?: string
+  readonly allowAttachmentEdit?: boolean
+  readonly onRetry?: () => void
+  readonly forceShowActions?: boolean
 }) {
   const event = message.event
   if (event) {
@@ -141,7 +188,7 @@ export function OrcaMessageRow({
           </span>
         </header>
         <div className="pivot-conclusion__body native-chat-markdown">
-          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown>
         </div>
         {artifactCount > 0 && onOpenDeliverables && (
           <footer className="pivot-conclusion__foot">
@@ -160,7 +207,7 @@ export function OrcaMessageRow({
           <time dateTime={event.occurred_at} title={event.occurred_at}>{formatClock(event.occurred_at)}</time>
         </div>
         {bodySummary && bodySummary !== label && (richSummary
-          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
+          ? <div className="pivot-step-md native-chat-markdown"><ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{cleanSummary}</ReactMarkdown></div>
           : <span className="pivot-step__text">{bodySummary}</span>)}
         {visiblePath && <code className="pivot-step__code">{visiblePath}{event.additions != null && `  +${event.additions}`}{event.deletions != null && `  −${event.deletions}`}</code>}
       </div>
@@ -168,8 +215,10 @@ export function OrcaMessageRow({
   }
   if (message.role === 'user') {
     return (
-      <PromptBubble id={message.id} titles={message.attachmentTitles} body={
-        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+      <PromptBubble id={message.id} rawText={message.text} onReedit={onReedit} onEditSubmit={onEditSubmit}
+        editHint={editHint} allowAttachmentEdit={allowAttachmentEdit} onRetry={onRetry}
+        forceShowActions={forceShowActions} titles={message.attachmentTitles} attachments={message.attachments} body={
+        <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
       }>
         {message.retryCount
           ? <small className="delivery" role="status" data-delivery="retry">
@@ -196,7 +245,7 @@ export function OrcaMessageRow({
           </span>
         </header>
         <div className="pivot-conclusion__body native-chat-markdown text-sm break-words">
-          <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
+          <ReactMarkdown urlTransform={markdownUrlTransform} remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
         </div>
         {conclusion === 'delivered' && artifactCount > 0 && onOpenDeliverables && (
           <footer className="pivot-conclusion__foot">
@@ -209,13 +258,5 @@ export function OrcaMessageRow({
       </article>
     )
   }
-  return (
-    <div className="group relative max-w-full select-text text-sm leading-relaxed text-chat-foreground" data-chat-message="assistant" data-streaming={streaming ? 'true' : undefined}>
-      <div className="native-chat-markdown text-sm break-words">
-        <ReactMarkdown remarkPlugins={COMMENT_MARKDOWN_REMARK_PLUGINS} components={DOCUMENT_MARKDOWN_COMPONENTS}>{message.text}</ReactMarkdown>
-      </div>
-      {!streaming && message.text.trim() && <CopyButton className="orca-message__copy" text={message.text} label="复制回答" copiedLabel="已复制回答" />}
-      {streaming && <span className="orca-message__cursor" aria-hidden="true" />}
-    </div>
-  )
+  return <AssistantMessageBody text={message.text} streaming={streaming} reveal={reveal} hideCopy={hideCopy} workedSeconds={workedSeconds} onRegenerate={onRegenerate} latest={forceShowActions} />
 }

@@ -1,21 +1,25 @@
-import { isCloud } from '../../lib/cloud'
+import { isCloud, isIntranetHttp } from '../../lib/cloud'
 import { CloudSetup } from './CloudSetup'
+import { IntranetAgentHub } from './IntranetAgentHub'
 import '../../styles/worker-multica.css'
 import './phone-executors.css'
 import './executors-ui.css'
 import { useAgentDetection } from './AgentDetection'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 import type { ExecutorProfileDto, ExecutorProfilesDto } from '../../contracts/api'
 import { WorkerGuide } from './WorkerGuide'
 import { reportsAdapter, workerSystem } from './workerReadiness'
-import { KernelTransport } from '../../lib/transport'
+import type { KernelTransport } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import type { ScreenProps } from '../../registry/types'
 import { composerModelView } from '../mission/composerModels'
 import { AgentRow } from './AgentRow'
 import { formatExpiry, type SetupRoute } from './AgentSetup'
 import { WORKER_CLASSES } from './executorCatalog'
 import { SettingsCard, SettingsSection, SettingsStatus } from './settingsChrome'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 
 export { classNames, formatExpiry } from './AgentSetup'
 
@@ -29,7 +33,11 @@ export type ExecutorsPaneProps = ScreenProps & {
 }
 
 export default function ExecutorsPane(props: ExecutorsPaneProps) {
-  return isCloud() ? <CloudSetup dispatch={props.dispatch} page={props.fullPage} /> : <LocalExecutors {...props} />
+  return isCloud()
+    ? (isIntranetHttp()
+      ? <IntranetAgentHub view={props.view} dispatch={props.dispatch} transport={props.transport} onOpenDailyConfig={props.mission?.onOpenDailyConfig} />
+      : <CloudSetup dispatch={props.dispatch} page={props.fullPage} />)
+    : <LocalExecutors {...props} />
 }
 
 type NodeTone = 'online' | 'warn' | 'muted'
@@ -37,8 +45,7 @@ type NodeTone = 'online' | 'warn' | 'muted'
 function LocalExecutors({
   view: consoleView, dispatch, transport: injected, fullPage = false, onClose, mission,
 }: ExecutorsPaneProps) {
-  const fallback = useMemo(() => new KernelTransport(), [])
-  const transport = injected ?? fallback
+  const transport = useSharedTransport(injected)
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(false)
   const [profiles, setProfiles] = useState<ExecutorProfilesDto | null>(null)
@@ -47,6 +54,8 @@ function LocalExecutors({
   const [failure, setFailure] = useState('')
   const [togglingWorker, setTogglingWorker] = useState<string | null>(null)
   const [nodeError, setNodeError] = useState('')
+  const refreshSpin = useFullTurnSpin(loading, 640)
+  const manualRefresh = useRef(false)
   useEffect(() => {
     let active = true
     setFailure('')
@@ -61,6 +70,10 @@ function LocalExecutors({
     })
     return () => { active = false }
   }, [transport, refresh])
+  useEffect(() => {
+    if (!loading && manualRefresh.current) { manualRefresh.current = false; pushStatusToast('执行器档案已刷新', 'ok', 2600) }
+  }, [loading])
+  const requestRefresh = () => { manualRefresh.current = true; refreshSpin.trigger(); setRefresh(n => n + 1) }
 
   const updateProfile = (id: string, saved: ExecutorProfileDto) => {
     setProfiles((current) => current ? { ...current, profiles: { ...current.profiles, [id]: saved } } : current)
@@ -119,8 +132,8 @@ function LocalExecutors({
         description="展开调整模型、思考强度与并发。"
         action={
           <button type="button" className="agent-header-btn p2-executors__refresh" disabled={loading} aria-busy={loading}
-            onClick={() => setRefresh((n) => n + 1)}>
-            {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+            onClick={requestRefresh}>
+            {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />}
             <span>{loading ? '刷新中…' : '刷新'}</span>
           </button>
         }
@@ -132,8 +145,8 @@ function LocalExecutors({
                 <AlertCircle size={16} aria-hidden="true" />
                 <span>{failure}</span>
               </span>
-              <button type="button" className="agent-header-btn" onClick={() => setRefresh((n) => n + 1)}>
-                <RefreshCw size={16} aria-hidden="true" />
+              <button type="button" className="agent-header-btn" onClick={requestRefresh}>
+                <RefreshCw size={16} className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} aria-hidden="true" />
                 重试
               </button>
             </div>

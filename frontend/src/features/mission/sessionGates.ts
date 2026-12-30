@@ -16,6 +16,7 @@
  */
 import type { CardAction, CardActionContext, GateDto, WorkItemDto } from '../../contracts/api'
 import { cardActions as projectCardActions, actionContext as projectActionContext } from './cardActions'
+import { emptyTaskLineage } from '../../lib/taskLedgerFields'
 
 /** Prefix of a reserved pseudo id; never a kernel task id. */
 export const SESSION_GATE_CARD_PREFIX = 'session:clarify:'
@@ -67,8 +68,7 @@ export function sessionGateCard(gate: GateDto): WorkItemDto {
     next_action: null,
     artifacts: [],
     iteration: 1,
-    parent_task_id: null,
-    after_task_id: null,
+    ...emptyTaskLineage(),
     created_at: gate.created_at,
     updated_at: gate.created_at,
   }

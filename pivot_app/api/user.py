@@ -1,19 +1,14 @@
-"""User API + SSE routes (03 §6, §6.1)."""
-
 from __future__ import annotations
-
 import asyncio
 import uuid
 from urllib.parse import unquote
 from typing import Any
-
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, Response as RawResponse, StreamingResponse
 from fastapi.requests import HTTPConnection
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
-
 from pivot_app.actions import ActionProjector, ActionReq, ActionResult, GateResolutionCard, TaskCard, bind, followup_spec, resolve_gate_action, run_action
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES
 from pivot_app.blobs import DIGEST, verified_blob
@@ -27,55 +22,24 @@ from pivot_ledger import Ledger, LedgerError
 from pivot_ledger import schema as S
 from pivot_ledger.types import MessageView
 from pivot_ledger.views import card_messages, get_task, list_tasks, list_workers, snapshot, user_messages, user_snapshot
-
-
 from pivot_app.api.contracts import (
-    PostMessageReq,
-    MessageReceipt,
-    TurnAbortResult,
-    AttachmentDto,
-    WorkerView,
-    PluginView,
-    TaskDetail,
-    EventView,  # noqa: F401 - compatibility re-export for existing API consumers
-    SnapshotView,
-    ResolveGateReq,
-    PriorityReq,
-    FollowupReq,
-    SettingsDto,
-    SettingsReq,
-    WorkerPauseResult
+    PostMessageReq, MessageReceipt, TurnAbortResult, AttachmentDto, WorkerView,
+    PluginView, TaskDetail, EventView, SnapshotView, ResolveGateReq, PriorityReq,  # noqa: F401
+    FollowupReq, SettingsDto, SettingsReq, WorkerPauseResult,
 )
-
 def derive_session_id(channel: str = Query(default="web"), peer_id: str | None = Query(default=None)) -> str:
-    """Channel/peer pair -> owning session; every session-scoped route takes this one dependency."""
-    if channel == "web":
-        return "user:primary"
-    if not peer_id:
-        raise HTTPException(status_code=422, detail="peer_id required when channel != web")
-    return f"im:{channel}:{peer_id}"
-
-
-def _owned_task(ledger: Ledger, task_id: str, session_id: str) -> S.Task:
-    with ledger.readonly() as db:
-        task = db.get(S.Task, task_id)
-        if task is None or task.session_id != session_id:
-            raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
-        return task
-
-
+    return "user:primary" if channel == "web" else f"im:{channel}:{peer_id}" if peer_id else (_raise_peer())
+def _raise_peer() -> str:
+    raise HTTPException(status_code=422, detail="peer_id required when channel != web")
 def _cloud_restricted(settings: Any) -> bool:
     return bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
-
-
 def _register_stream_and_history_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, router_settings: AppSettings) -> None:
-    @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    @router.get("/stream", response_model=None, response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
     async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
                      channel: str = Query(default="web"), sid: str = Depends(derive_session_id),
                      once: bool = Query(default=False), work_activity: bool = Query(default=False)) -> StreamingResponse:
         include_activity = False
-        if (work_activity and not once and not _cloud_restricted(router_settings)
-                and channel == "web" and sid == "user:primary"
+        if (work_activity and not once and not _cloud_restricted(router_settings) and channel == "web" and sid == "user:primary"
                 and request.headers.get("sec-fetch-site") in (None, "same-origin")):
             try:
                 private_web(request, router_settings)
@@ -85,15 +49,12 @@ def _register_stream_and_history_routes(router: APIRouter, ledger: Ledger, plugi
                 include_activity = True
         return StreamingResponse(bus.subscribe(after_cursor=after, epoch=epoch, channel=channel, session_id=sid,
                                               once=once, work_activity=include_activity), media_type="text/event-stream")
-
     @router.get("/snapshot", response_model=SnapshotView)
     def get_snapshot(sid: str = Depends(derive_session_id)) -> dict[str, Any]:
         with ledger.readonly() as db:
             return _snapshot(db, sid, plugins, bind(bus, ledger, plugins))
-
     @router.get("/messages", response_model=list[MessageView])
-    def get_messages(response: Response, before: str | None = Query(default=None),
-                     task_id: str | None = Query(default=None, min_length=1, max_length=64),
+    def get_messages(response: Response, before: str | None = Query(default=None), task_id: str | None = Query(default=None, min_length=1, max_length=64),
                      sid: str = Depends(derive_session_id)) -> list[dict[str, Any]]:
         with ledger.readonly() as db:
             if task_id is not None:
@@ -105,44 +66,38 @@ def _register_stream_and_history_routes(router: APIRouter, ledger: Ledger, plugi
             else:
                 msgs = user_messages(db, sid)
             return [m for m in msgs if m["id"] != before] if before else msgs
-
-
-def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None, local_worker=None) -> None:
+def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner,
+                          bus: EventBus, router_settings: AppSettings, *, catalog: ModelCatalog | None = None,
+                          local_worker=None) -> None:
     @router.post("/messages", response_model=MessageReceipt)
     async def post_message(req: PostMessageReq, bg: BackgroundTasks, request: Request) -> dict[str, Any]:
         if req.text.lstrip().startswith(("/安装", "/确认安装")):
             raise HTTPException(422, "请使用工作台的私有能力预览入口。")
         if _cloud_restricted(router_settings) and req.task_ref:
             raise HTTPException(403, "请在云端工作台发起独立对话，当前不支持任务续作")
-        if _cloud_restricted(router_settings) and req.worker_model:
-            raise HTTPException(403, "云端 Worker 仅使用已验证的模型")
+        if _cloud_restricted(router_settings) and (req.worker_model or req.worker_executor or req.worker_template is not None):
+            raise HTTPException(403, "云端 Worker 仅使用已验证的模型，不支持指定模板或执行器")
         if _cloud_restricted(router_settings) and (req.channel != "web" or req.peer_id is not None):
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
-        accepted = await asyncio.to_thread(
-            _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
-            channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref,
-            attachments=[ref.model_dump() for ref in req.attachments],
-            model=selected_model(ledger, router_settings), worker_model=req.worker_model,
-            priority=req.priority, project_key=req.project_key, repo_pin=pin)
+        accepted = await asyncio.to_thread( _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
+            channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments],
+            model=selected_model(ledger, router_settings), worker_model=req.worker_model, worker_executor=req.worker_executor,
+            worker_template=req.worker_template, priority=req.priority, project_key=req.project_key, repo_pin=pin)
         mv = accepted.view
         if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
         if mv.status in {"pending", "processing"} and mv.turn_id:
             runner.schedule(mv.turn_id, session_id=sid, channel=req.channel)
-        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id, "turn_id": mv.turn_id, "status": mv.status, "duplicate": accepted.duplicate}
-
+        return {"message_id": mv.id, "session_id": sid, "client_message_id": mv.client_message_id,
+                "turn_id": mv.turn_id, "status": mv.status, "duplicate": accepted.duplicate}
     @router.post("/turns/abort", response_model=TurnAbortResult)
     async def abort_turn(turn_id: str = Query(min_length=1), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
         return await stop_daily(ledger, runner, bus, sid, turn_id, call=_call)
-
     from pivot_app.api.daily import register, stop_daily
-    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn,
-             catalog=catalog, plugins=plugins, local_worker=local_worker)
+    register(router, ledger, runner, bus, router_settings, derive_session_id, _call, abort_turn, catalog=catalog, plugins=plugins, local_worker=local_worker)
     _register_stream_and_history_routes(router, ledger, plugins, bus, router_settings)
-
-
 def _register_attachment_routes(router: APIRouter, ledger: Ledger, settings: AppSettings) -> None:
     @router.post("/attachments", response_model=AttachmentDto)
     async def upload_attachment(request: Request, x_attachment_name: str = Header(default=""), sid: str = Depends(derive_session_id)) -> dict[str, Any]:
@@ -150,56 +105,42 @@ def _register_attachment_routes(router: APIRouter, ledger: Ledger, settings: App
         if len(body) > MAX_ATTACHMENT_BYTES:
             raise HTTPException(status_code=413, detail="单份附件不得超过 8 MiB，消息合计不得超过 8 MiB。")
         return _call(AttachmentStore(ledger, settings).create, sid, body, unquote(x_attachment_name))
-
-    @router.get("/attachments/{handle}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    def preview_attachment(handle: str, sid: str = Depends(derive_session_id)) -> Response:
-        meta, data = _call(AttachmentStore(ledger, settings).read, handle, session_id=sid)
+    @router.get("/attachments/{handle}", response_model=None, response_class=RawResponse,
+                responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    def preview_attachment(handle: str, request: Request, thread: uuid.UUID | None = Query(default=None), sid: str = Depends(derive_session_id)) -> Response:
+        from pivot_app.api.daily import owner_prefix
+        target_sid = owner_prefix(request, settings, sid) + str(thread) if thread is not None else sid
+        meta, data = _call(AttachmentStore(ledger, settings).read, handle, session_id=target_sid)
         return Response(content=data, media_type=str(meta["media_type"]), headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store"})
-
-
 def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
-    """A LedgerError keeps its own HTTP status and message on every route, old and new."""
     try:
         return fn(*args, **kwargs)
     except LedgerError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message)
-
-
 def _snapshot(db: Session, sid: str, plugins: PluginRegistry, projector: ActionProjector) -> dict[str, Any]:
     snap = user_snapshot(db, sid)
-    snap["tasks"] = projector.cards(db, snap["tasks"])
-    snap["workers"] = list_workers(db)
-    snap["plugins"] = plugins.list_views()
-    return snap
-
-
-def _priority_card(projector: ActionProjector, ledger: Ledger, bus: EventBus,
-                   task_id: str, sid: str, applied: bool) -> TaskCard:
+    return {**snap, "tasks": projector.cards(db, snap["tasks"]), "workers": list_workers(db), "plugins": plugins.list_views()}
+def _priority_card(projector: ActionProjector, ledger: Ledger, bus: EventBus, task_id: str, sid: str, applied: bool) -> TaskCard:
     if applied:
         return projector.publish(bus, task_id)
-    # A replay observes the latest card, never re-publishes a stale update.
     with ledger.readonly() as db:
         card = projector.load(db, task_id, sid)
-    if card is None:
-        raise HTTPException(status_code=404, detail="task not found")
-    return card
-
-
+    return card if card is not None else _missing_task()
+def _missing_task() -> TaskCard:
+    raise HTTPException(status_code=404, detail="task not found")
 def _register_gate_and_artifact_routes(router: APIRouter, ledger: Ledger, bus: EventBus, settings: AppSettings, projector: ActionProjector) -> None:
     coding_projects = getattr(settings, "coding_projects", None)
     project_pins = None if coding_projects is None else {key: project.base_sha for key, project in coding_projects.items()}
-
     @router.post("/gates/{gate_id}/resolve", response_model=GateResolutionCard)
     async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
         return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger,
                                        req.decision_id, gate_id, req.decision, req.text, sid, project_pins=project_pins)
-
-    @router.get("/artifacts/{sha256}", response_class=FileResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+    @router.get("/artifacts/{sha256}", response_model=None, response_class=FileResponse,
+                responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
         if not DIGEST.fullmatch(sha256):
             raise HTTPException(status_code=404, detail="artifact not found")
-        reference = exists().where(S.Task.session_id == sid,
-                                   S.Task.artifacts.contains([{"sha256": sha256}]))
+        reference = exists().where(S.Task.session_id == sid, S.Task.artifacts.contains([{"sha256": sha256}]))
         with ledger.readonly() as db:
             authorized = db.scalar(select(reference))
         root = settings.artifacts_dir or settings.root_dir / ".artifacts" / "blobs"
@@ -207,72 +148,60 @@ def _register_gate_and_artifact_routes(router: APIRouter, ledger: Ledger, bus: E
             raise HTTPException(status_code=404, detail="artifact not found")
         return FileResponse(root / sha256, media_type="application/octet-stream",
                             headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
-
-
-def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, projector: ActionProjector, runner: TurnRunner | None = None) -> None:
-    from pivot_app.api.equipment import routes
-    from pivot_app.api.result_actions import offer, submit
+def _register_task_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus,
+                          settings: AppSettings, projector: ActionProjector, runner: TurnRunner | None = None) -> None:
+    from pivot_app.api.routes import routes
+    from pivot_app.api.routes import offer, submit
     routes(router, ledger, derive_session_id)
-
     @router.get("/tasks", response_model=list[TaskCard])
     def get_tasks(state: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), sid: str = Depends(derive_session_id)) -> list[TaskCard]:
         with ledger.readonly() as db:
             return projector.cards(db, list_tasks(db, state=state, limit=limit, session_id=sid))
-
     @router.get("/tasks/{task_id}", response_model=TaskDetail)
     def get_task_view(task_id: str, request: Request, response: Response, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
         with ledger.readonly() as db:
             data = get_task(db, task_id, session_id=sid)
             if data is None:
-                raise HTTPException(status_code=404, detail="task not found")
+                return _missing_task()
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["Vary"] = "Cookie"
-            return {**data, "task": projector.card(data["task"], data["gates"]),
-                    "result_actions": offer(request, settings, db, task_id, sid, plugins)}
-
+            return {**data, "task": projector.card(data["task"], data["gates"]), "result_actions": offer(request, settings, db, task_id, sid, plugins)}
     @router.post("/tasks/{task_id}/actions/{action_id}", response_model=ActionResult)
     def run_task_action(task_id: str, action_id: str, req: ActionReq, request: Request, sid: str = Depends(derive_session_id)) -> ActionResult:
-        if action_id.startswith("followup:") and not action_id.removeprefix("followup:").isdigit():
-            return _call(submit, request, settings, projector, bus, ledger, plugins, task_id, action_id, req, sid)
-        return _call(run_action, projector, bus, ledger, plugins, task_id, action_id, req, sid)
-
+        followup = action_id.startswith("followup:") and not action_id.removeprefix("followup:").isdigit()
+        fn, args = ((submit, (request, settings, projector, bus, ledger, plugins, task_id, action_id, req, sid))
+                    if followup else (run_action, (projector, bus, ledger, plugins, task_id, action_id, req, sid)))
+        return _call(fn, *args)
     @router.post("/tasks/{task_id}/cancel", response_model=TaskCard)
     def cancel_task(task_id: str, x_command_id: str = Header(default=""), sid: str = Depends(derive_session_id)) -> TaskCard:
-        _call(ledger.cancel_task, x_command_id or f"cmd_{uuid.uuid4().hex[:12]}", task_id, "user", sid)
-        return projector.publish(bus, task_id)
-
+        return (_call(ledger.cancel_task, x_command_id or f"cmd_{uuid.uuid4().hex[:12]}", task_id, "user", sid), projector.publish(bus, task_id))[1]
     @router.post("/tasks/{task_id}/priority", response_model=TaskCard)
     def set_priority(task_id: str, req: PriorityReq, x_command_id: str = Header(default=""), sid: str = Depends(derive_session_id)) -> TaskCard:
         command = x_command_id or f"cmd_{uuid.uuid4().hex[:12]}"
         _, applied = _call(ledger.set_priority_once, command, task_id, req.priority, sid)
         return _priority_card(projector, ledger, bus, task_id, sid, applied)
-
     @router.post("/tasks/{task_id}/followup", response_model=TaskCard)
     def followup_task(task_id: str, req: FollowupReq, sid: str = Depends(derive_session_id)) -> TaskCard:
-        parent = _owned_task(ledger, task_id, sid)
+        with ledger.readonly() as db:
+            parent = db.get(S.Task, task_id)
+            if parent is None or parent.session_id != sid:
+                raise HTTPException(status_code=404, detail="任务不存在或无权操作。")
         lp = plugins.get(req.plugin)
         if lp is None:
             raise HTTPException(status_code=422, detail=f"unknown plugin: {req.plugin}")
         child = followup_spec(ledger, parent, lp, req.title, req.goal)
         created = _call(ledger.create_task, req.command_id or f"fu_{uuid.uuid4().hex[:12]}", child, require_repo_pin=True)
         return projector.publish(bus, created.id)
-
     _register_gate_and_artifact_routes(router, ledger, bus, settings, projector)
-
-
 def _settings_payload(ledger: Ledger, settings: AppSettings, catalog: ModelCatalog) -> dict[str, Any]:
     with ledger.readonly() as db:
         paused_row = db.get(S.Setting, ("runtime", "paused"))
         ui_rows = [{"key": r.key, "schema": dict(r.value or {})} for r in db.query(S.Setting).filter(S.Setting.namespace == "ui_schema").all()]
-        ch_rows = [] if settings.cloud_origin else [
-            {"name": r.key, **dict(r.value or {})}
-            for r in db.query(S.Setting).filter(S.Setting.namespace == "channel").all()
-        ]
+        ch_rows = [] if settings.cloud_origin else [ {"name": r.key, **dict(r.value or {})}
+            for r in db.query(S.Setting).filter(S.Setting.namespace == "channel").all() ]
         paused = bool((paused_row.value or {}).get("paused", False)) if paused_row else False
     model_view = SettingsView(model=selected_model(ledger, settings), model_catalog=catalog.current, model_console=catalog.console_dto())
     return {"paused": paused, **model_view.model_dump(mode="json"), "ui_schema": ui_rows, "channels": ch_rows}
-
-
 def _update_settings(ledger: Ledger, bus: EventBus, settings: AppSettings, catalog: ModelCatalog, body: SettingsReq, command_id: str) -> dict[str, Any]:
     given = body.model_fields_set
     if "model" in given:
@@ -285,12 +214,10 @@ def _update_settings(ledger: Ledger, bus: EventBus, settings: AppSettings, catal
     for k, v in (body.ui_schema or {}).items():
         ledger.upsert_setting("ui_schema", str(k), dict(v))
     return _settings_payload(ledger, settings, catalog)
-
-
 def _workbench_response(request: Request, catalog: ModelCatalog) -> Response:
-    """Never let a cross-site request, or any cache, receive an automatic console session."""
-    response = Response(content=ConsoleDto(state="blocked", message="跨站请求不能触发 Magpie 自动登录；请从 Pivot2 同源页面打开工作台。").model_dump_json(), media_type="application/json")
-    response.headers["Cache-Control"] = "no-store"
+    response = Response(
+        content=ConsoleDto(state="blocked", message="跨站请求不能触发 Magpie 自动登录；请从 Pivot2 同源页面打开工作台。").model_dump_json(),
+        media_type="application/json", headers={"Cache-Control": "no-store"}, )
     if not same_origin_request(request.headers):
         response.status_code = 403
         return response
@@ -301,26 +228,23 @@ def _workbench_response(request: Request, catalog: ModelCatalog) -> Response:
     for name, value, max_age in sessions:
         response.set_cookie(name, value, path="/magpie/", max_age=max_age, secure=secure, httponly=True, samesite="lax")
     return response
-
-
-def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger) -> None:
+def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger, bus: EventBus | None = None) -> None:
     @router.get("/workers", response_model=list[WorkerView])
     def get_workers() -> list[dict[str, Any]]:
         with ledger.readonly() as db:
             return list_workers(db)
-
     @router.post("/workers/{worker_id}/pause", response_model=WorkerPauseResult)
     def pause_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, True)
-
+        res = ledger.set_worker_paused(worker_id, True)
+        if bus is not None:
+            bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        return res
     @router.post("/workers/{worker_id}/resume", response_model=WorkerPauseResult)
     def resume_worker(worker_id: str) -> dict[str, Any]:
-        return ledger.set_worker_paused(worker_id, False)
-
-    @router.get("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.post("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.put("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
-    @router.delete("/channels/{name}/{subpath:path}", response_class=RawResponse, responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+        res = ledger.set_worker_paused(worker_id, False)
+        if bus is not None:
+            bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
+        return res
     async def proxy_channel(name: str, subpath: str, request: Request) -> Response:
         with ledger.readonly() as db:
             row = db.get(S.Setting, ("channel", name))
@@ -330,23 +254,26 @@ def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger) -> No
         async with httpx.AsyncClient(timeout=10.0) as cli:
             resp = await cli.request(request.method, url, content=await request.body(), params=request.query_params)
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
-
-
-def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, catalog: ModelCatalog | None = None) -> None:
+    proxy_opts = {"response_model": None, "response_class": RawResponse, "responses": {
+        200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+    }}
+    for method in ("GET", "POST", "PUT", "DELETE"):
+        router.add_api_route(
+            f"/channels/{{name}}/{{subpath:path}}", proxy_channel, methods=[method],
+            operation_id=f"proxy_channel_{method.lower()}", **proxy_opts,
+        )
+def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus,
+                            settings: AppSettings, catalog: ModelCatalog | None = None) -> None:
     from pivot_app.api.navigation import register_navigation
-
     register_navigation(router, ledger, settings)
     catalog = catalog or ModelCatalog(settings)
-
     @router.get("/plugins", response_model=list[PluginView])
     def list_plugins() -> list[dict[str, Any]]:
         return plugins.list_views()
-
     @router.get("/preferences", response_model=dict[str, str | None])
     def get_preferences() -> dict[str, Any]:
         with ledger.readonly() as db:
             return snapshot(db, "user:primary")["preferences"]
-
     @router.put("/preferences", response_model=dict[str, str | None])
     def put_preferences(body: dict[str, str | None]) -> dict[str, Any]:
         if _cloud_restricted(settings) and any(k == "model" or k.startswith("model.") for k in body):
@@ -355,63 +282,51 @@ def _register_config_routes(router: APIRouter, ledger: Ledger, plugins: PluginRe
             ledger.remember(f"pref_{uuid.uuid4().hex[:10]}", k, v)
         with ledger.readonly() as db:
             return snapshot(db, "user:primary")["preferences"]
-
     @router.get("/workbench", response_model=ConsoleDto)
     def get_workbench(request: Request) -> Response:
         return _workbench_response(request, catalog)
-
     @router.get("/settings", response_model=SettingsDto)
     def get_settings(refresh_models: bool = Query(default=False)) -> dict[str, Any]:
         if refresh_models:
             catalog.refresh()
         return _settings_payload(ledger, settings, catalog)
-
     @router.put("/settings", response_model=SettingsDto)
     def put_settings(body: SettingsReq, x_command_id: str = Header(default="")) -> dict[str, Any]:
         cid = x_command_id or f"cmd_{uuid.uuid4().hex[:12]}"
         if _cloud_restricted(settings) and "model" in body.model_fields_set:
             raise HTTPException(403, "请在云端设置中验证模型")
         return _update_settings(ledger, bus, settings, catalog, body, cid)
-
-    _register_worker_and_channel_routes(router, ledger)
-
-
-def make_user_router(
-    ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
-    catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None,
-    *, include_builtin_features: bool = True, host: Any | None = None,
+    _register_worker_and_channel_routes(router, ledger, bus)
+def make_user_router( ledger: Ledger, plugins: PluginRegistry, runner: TurnRunner, bus: EventBus, settings: AppSettings,
+    catalog: ModelCatalog | None = None, terminals: Any | None = None, local_worker=None, *, include_builtin_features: bool = True, host: Any | None = None,
 ) -> APIRouter:
-    from pivot_app.api.host_extensions import register_host_routes
-
+    from pivot_app.api.routes import register_host_routes
     def owner_scope(connection: HTTPConnection):
         private_web(connection, settings)
-
     projects = getattr(settings, "coding_projects", None)
-    router = APIRouter(prefix="/api/v1/user", tags=["user"],
-                       dependencies=[Depends(owner_scope)] if projects is not None else None)
+    router = APIRouter(prefix="/api/v1/user", tags=["user"], dependencies=[Depends(owner_scope)] if projects is not None else None)
     if projects is not None:
-        @router.get("/coding-projects")
+        @router.get("/coding-projects", response_model=dict[str, list[str]])
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
-
     register_host_routes(router, ledger, settings, host)
-
     _register_chat_routes(router, ledger, plugins, runner, bus, settings, catalog=catalog, local_worker=local_worker)
     _register_attachment_routes(router, ledger, settings)
     _register_task_routes(router, ledger, plugins, bus, settings, bind(bus, ledger, plugins), runner)
     _register_config_routes(router, ledger, plugins, bus, settings, catalog)
     if include_builtin_features:
-        from pivot_app.api.capabilities import register_capability_routes
+        from pivot_app.api.capability_routes import register_capability_routes
         from pivot_app.api.conversation_drafts import register_conversation_drafts
         from pivot_app.api.executors import register_executor_routes
         from pivot_app.api.git_evidence import register_owner_git_evidence
+        from pivot_app.api.marketplace_routes import register_marketplace_routes
         from pivot_app.api.schedules import register_schedules
         from pivot_app.api.takeover import register_takeover_routes
         from pivot_app.api.workflow_imports import register_workflow_imports
         from pivot_app.terminals import TerminalRegistry
-
-        register_executor_routes(router, ledger, settings, catalog, local_worker)
+        register_executor_routes(router, ledger, settings, catalog, local_worker, bus=bus)
         register_capability_routes(router, ledger, plugins, settings)
+        register_marketplace_routes(router, ledger, plugins, settings, bus=bus)
         register_conversation_drafts(router, ledger, settings, plugins)
         register_workflow_imports(router, ledger, plugins, settings)
         register_schedules(router, ledger, settings)

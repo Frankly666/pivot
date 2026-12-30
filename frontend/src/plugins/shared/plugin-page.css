@@ -7,10 +7,10 @@
 .p2p-status,
 .p2p-dialog {
   --p2p-gutter: clamp(16px, 3vw, 32px);
-  --p2p-control: 36px;
+  --p2p-control: 30px;
   --p2p-touch: 44px;
   --p2p-radius: var(--p2-card-radius, 12px);
-  --p2p-control-radius: var(--p2-radius, 8px);
+  --p2p-control-radius: 8px;
   color: var(--p2-ink);
   font-family: var(--p2-font, var(--font-sans, system-ui, sans-serif));
   accent-color: var(--p2-primary);
@@ -44,7 +44,7 @@
   width: 100%;
   max-width: 960px;
   margin-inline: auto;
-  padding: 28px var(--p2p-gutter) 48px;
+  padding: 22px var(--p2p-gutter) 48px;
 }
 
 .p2p-page--embedded .p2p-page__frame {
@@ -54,45 +54,47 @@
 
 .p2p-page__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .p2p-page__heading {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
   flex: 1 1 260px;
   min-width: 0;
 }
 
 .p2p-page__icon {
-  display: grid;
+  display: inline-grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--p2-subtle);
-  color: var(--p2-accent);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--p2-muted);
 }
 
 .p2p-page__heading-text {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
   min-width: 0;
 }
 
 .p2p-page__title {
   margin: 0;
   color: var(--p2-ink);
-  font-size: clamp(20px, 2vw, 22px);
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 
@@ -100,8 +102,8 @@
   margin: 0;
   max-width: 70ch;
   color: var(--p2-muted);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .p2p-page__actions {
@@ -133,40 +135,56 @@
   border: 0;
 }
 
-/* Controls: 36px desktop, 44px touch. */
+/* Controls: crisp 30px desktop, 44px touch. Plane 2026 borderless tonal secondary + monochrome ink primary. */
 .p2p-btn {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: var(--p2p-control, 36px);
-  padding: 0 12px;
-  border: 1px solid var(--p2-border);
+  gap: 5px;
+  min-height: var(--p2p-control, 30px);
+  padding: 0 11px;
+  border: 1px solid transparent;
   border-radius: var(--p2p-control-radius, 8px);
-  background: var(--p2-surface);
+  background: var(--p2-tonal, var(--p2-subtle));
   color: var(--p2-ink);
-  font: 500 13px/1.2 var(--p2-font, var(--font-sans, system-ui, sans-serif));
+  font: 500 12.5px/1.2 var(--p2-font, var(--font-sans, system-ui, sans-serif));
+  letter-spacing: -0.005em;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 .p2p-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
 .p2p-btn--primary {
   border-color: transparent;
-  background: var(--p2-primary);
-  color: var(--p2-on-primary);
+  background: var(--p2-cta-bg, var(--p2-primary));
+  color: var(--p2-cta-ink, var(--p2-on-primary));
+  box-shadow: var(--p2-cta-shadow, 0 1px 2px color-mix(in srgb, var(--p2-ink) 14%, transparent));
+}
+
+.p2p-page__actions .p2p-btn--primary {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--p2-cta-bg, var(--p2-primary));
+  color: var(--p2-cta-ink, var(--p2-on-primary));
+  font-weight: 550;
+  box-shadow: var(--p2-cta-shadow, none);
 }
 
 .p2p-btn--ghost {
   border-color: transparent;
-  background: transparent;
+  background: var(--p2-tonal, var(--p2-subtle));
   color: var(--p2-muted);
+  box-shadow: none;
 }
 
 .p2p-btn--danger {
@@ -174,8 +192,8 @@
 }
 
 .p2p-btn--icon {
-  min-width: var(--p2p-control, 36px);
-  width: var(--p2p-control, 36px);
+  min-width: var(--p2p-control, 30px);
+  width: var(--p2p-control, 30px);
   padding: 0;
 }
 
@@ -185,6 +203,13 @@
   background: var(--p2-selected, var(--p2-subtle));
   color: var(--p2-selection-ink, var(--p2-accent));
 }
+.p2p-btn--primary[aria-pressed='true'],
+.p2p-btn--primary[aria-expanded='true'] {
+  border-color: var(--p2-border);
+  background: var(--p2-subtle);
+  color: var(--p2-ink);
+  box-shadow: none;
+}
 
 .p2p-btn:focus-visible {
   outline: 2px solid var(--p2-ring, var(--p2-accent));
@@ -193,29 +218,46 @@
 
 .p2p-btn > svg.lucide {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   stroke-width: var(--p2-stroke, 1.7);
 }
 
 @media (hover: hover) {
   .p2p-btn:hover:not(:disabled) {
-    background: var(--p2-hover);
+    background: var(--p2-tonal-hover, var(--p2-hover));
+    border-color: color-mix(in srgb, var(--p2-ink) 8%, transparent);
   }
-  .p2p-btn--primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--p2-primary) 88%, var(--p2-surface));
+  .p2p-btn--primary:not([aria-expanded='true']):not([aria-pressed='true']):hover:not(:disabled) {
+    background: var(--p2-cta-hover, color-mix(in srgb, var(--p2-primary) 88%, var(--p2-surface)));
+    border-color: transparent;
+    color: var(--p2-cta-ink, var(--p2-on-primary));
+    box-shadow: var(--p2-cta-shadow-hover, var(--p2-cta-shadow, none));
+  }
+  .p2p-page__actions .p2p-btn--primary:not([aria-expanded='true']):not([aria-pressed='true']):hover:not(:disabled) {
+    background: var(--p2-cta-hover, var(--p2-primary));
+    border-color: transparent;
+    color: var(--p2-cta-ink, var(--p2-on-primary));
+    box-shadow: var(--p2-cta-shadow-hover, none);
+  }
+  .p2p-btn--primary:is([aria-expanded='true'], [aria-pressed='true']):hover:not(:disabled) {
+    background: var(--p2-tonal-hover, var(--p2-hover));
+    color: var(--p2-ink);
   }
   .p2p-btn--ghost:hover:not(:disabled) {
     color: var(--p2-ink);
-    background: var(--p2-hover);
+    background: var(--p2-tonal-hover, var(--p2-hover));
+    border-color: transparent;
   }
   .p2p-btn--danger:hover:not(:disabled) {
     color: var(--p2-danger);
+    background: color-mix(in srgb, var(--p2-danger) 10%, var(--p2-tonal, var(--p2-subtle)));
   }
 }
 
 .p2p-btn:active:not(:disabled) {
   background: var(--p2-pressed, var(--p2-hover));
+  transform: scale(0.975);
 }
 
 /* Semantic status dot + text. */
@@ -381,6 +423,68 @@
   color: var(--p2-danger);
 }
 
+/* Ep 022 · Empty state presentations: wireframe, mini, text. */
+.p2p-state--mini {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  gap: 8px;
+  text-align: left;
+}
+.p2p-state--mini .p2p-state__icon {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 0;
+}
+.p2p-state--mini .p2p-state__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.p2p-state--mini .p2p-state__actions {
+  margin-top: 0;
+}
+.p2p-state__wireframe {
+  display: grid;
+  gap: 7px;
+  width: min(192px, 100%);
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  border: 1px dashed var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-subtle);
+}
+.p2p-state__wire-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.p2p-state__wire-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--p2-border);
+}
+.p2p-state__wire-bar {
+  display: block;
+  height: 7px;
+  width: 64%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 12%, transparent);
+}
+.p2p-state__wire-bar.is-wide { width: 82%; }
+.p2p-state__wire-bar.is-short { width: 46%; }
+.p2p-state-text {
+  margin: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--p2-muted);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
 /* Modal surface used by the body-mounted feedback, toolbox and schedule dialogs. */
 .p2p-dialog {
   padding: 0;
@@ -392,8 +496,23 @@
   font: 400 14px/1.55 var(--p2-font, var(--font-sans, system-ui, sans-serif));
 }
 
+.p2p-dialog[open] {
+  animation: p2p-dialog-enter var(--p2-dur-med, 200ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
 .p2p-dialog::backdrop {
   background: var(--p2-scrim);
+  animation: p2p-scrim-in var(--p2-dur-fast, 150ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes p2p-dialog-enter {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes p2p-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -402,9 +521,7 @@
   }
   :root:not([data-reduced-motion='true']) .p2p-btn {
     transition:
-      background-color var(--p2-response, 120ms) var(--p2-ease, ease),
-      border-color var(--p2-response, 120ms) var(--p2-ease, ease),
-      color var(--p2-response, 120ms) var(--p2-ease, ease);
+      background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), border-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
   }
 }
 
@@ -420,25 +537,68 @@
   .p2p-dialog {
     --p2p-control: var(--p2-touch, 44px);
   }
-  .p2p-btn {
+  .p2p-page:not(.p2p-page--embedded) {
+    background: var(--p2-tray, var(--p2-bg));
+  }
+  .p2p-btn,
+  .p2p-page__actions .p2p-btn--primary {
+    height: auto;
     min-height: var(--p2p-touch, 44px);
+    border-radius: 999px;
+  }
+  .p2p-page__actions .p2p-btn--primary {
+    border: 1px solid transparent;
+    background: var(--p2-cta-bg, var(--p2-primary));
+    color: var(--p2-cta-ink, var(--p2-on-primary));
+    box-shadow: var(--p2-cta-shadow, none), var(--p2-mobile-orb-shadow, none);
+    filter: none;
+    padding: 0 15px;
+    font-size: 13px;
+  }
+  .p2p-page__actions .p2p-btn--icon {
+    border: 1px solid var(--p2-dock-rim, var(--p2-border));
+    background: var(--p2-dock-bg, var(--p2-surface));
+    color: var(--p2-ink);
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-orb-shadow, none);
   }
   .p2p-btn--icon {
     min-width: var(--p2p-touch, 44px);
     width: var(--p2p-touch, 44px);
   }
   .p2p-page__frame {
-    padding: 20px var(--p2p-gutter) 32px;
+    padding: 12px 16px 32px;
   }
   .p2p-page__header {
-    gap: 12px;
-    margin-bottom: 16px;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .p2p-page__heading {
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+  .p2p-page__icon { display: none; }
+  .p2p-page__heading-text {
+    display: grid;
+    gap: 2px;
+  }
+  .p2p-page__description {
+    display: none;
   }
   .p2p-page__actions {
-    width: 100%;
+    width: auto;
+    flex: none;
   }
   .p2p-page__title {
-    font-size: 20px;
+    font-size: 18px;
+  }
+  .p2p-state__actions .p2p-btn {
+    padding: 0 18px;
+    border-radius: 999px;
+    background: var(--p2-dock-bg, var(--p2-surface));
+    border: 1px solid var(--p2-dock-rim, var(--p2-border));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-card-shadow, none);
   }
   .p2p-notice {
     flex-wrap: wrap;
@@ -470,8 +630,17 @@
 
 @media (prefers-reduced-motion: reduce) {
   .p2p-btn,
-  .p2p-spin {
-    transition: none;
-    animation: none;
+  .p2p-spin,
+  .p2p-dialog,
+  .p2p-dialog::backdrop {
+    transition: none !important;
+    animation: none !important;
   }
+}
+:root[data-reduced-motion='true'] .p2p-btn,
+:root[data-reduced-motion='true'] .p2p-spin,
+:root[data-reduced-motion='true'] .p2p-dialog,
+:root[data-reduced-motion='true'] .p2p-dialog::backdrop {
+  transition: none !important;
+  animation: none !important;
 }

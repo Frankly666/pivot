@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, MessageSquare, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { ExecutorProfilesDto } from '../../contracts/api'
 import type { SetupRoute } from './AgentSetup'
@@ -7,6 +7,8 @@ import { AppearanceSelect } from './appearanceControls'
 import { EXECUTOR_CATALOG } from './executorCatalog'
 import { BUNDLED_TOOL, checkWorker, isLocalTool, reportsAdapter, workerSystem } from './workerReadiness'
 import './worker-guide.css'
+import { pushStatusToast } from '../../ui/CraftToast'
+import { useFullTurnSpin } from '../../ui/waitingMotion'
 
 const labels = {
   checking: '检查中', failed: '验证失败', missing: '缺少连接步骤', ready: '已接入 Pivot',
@@ -65,6 +67,14 @@ export function WorkerGuide({
   const canConnect = !target && isLocalTool(id) && profile?.enabled && (id === 'cursor' || !report.model)
   const canLocal = canConnect && local?.[id]?.managed_setup === true
   const more = EXECUTOR_CATALOG.filter(({ id }) => !entries.some(e => e.value === id))
+  const refreshSpin = useFullTurnSpin(pending || loading, 640)
+  const manualRefresh = useRef(false)
+  useEffect(() => {
+    if (!pending && !loading && manualRefresh.current) {
+      manualRefresh.current = false
+      pushStatusToast(failed ? '工作机检查失败' : '工作机状态已更新', failed ? 'danger' : 'ok', 2600)
+    }
+  }, [failed, loading, pending])
   const headline = report.state === 'failed' ? (connected ? '控制面检查失败' : '控制面连接中断')
     : report.state === 'checking' ? labels.checking
       : report.state === 'ready' ? '已接入 Pivot'
@@ -91,8 +101,8 @@ export function WorkerGuide({
             </button>
           )}
           <button type="button" className="worker-guide__check" data-worker-check="" aria-label="重新检查工作机接入状态"
-            aria-busy={pending || loading} onClick={() => check()} disabled={pending || loading || failure}>
-            <RefreshCw size={16} aria-hidden="true" className={pending ? 'animate-spin' : undefined} />
+            aria-busy={pending || loading} onClick={() => { manualRefresh.current = true; refreshSpin.trigger(); check() }} disabled={pending || loading || failure}>
+            <RefreshCw size={16} aria-hidden="true" className={refreshSpin.spinning ? 'craft-spin-turn' : undefined} />
             {pending ? '检查中…' : '重新检查'}
           </button>
         </div>

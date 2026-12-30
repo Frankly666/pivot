@@ -29,7 +29,7 @@ describe('TurnStatusState and TurnActivityLine', () => {
     expect(settled?.phase).toBe('done')
     expect(settled?.steps[0]?.status).toBe('done')
     const settledHtml = renderToStaticMarkup(<TurnActivityLine status={settled} />)
-    expect(settledHtml).toContain('已完成 1 项操作')
+    expect(settledHtml).toContain('已完成 1 步')
   })
 })
 

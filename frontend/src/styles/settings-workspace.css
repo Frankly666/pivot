@@ -76,7 +76,7 @@
 .agent-options fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .agent-options p { margin: 8px 0 0; color: var(--prefs-muted); font-size: 12px; }
 .agent-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.agent-fields label { display: grid; min-width: 0; gap: 6px; font-size: 12px; font-weight: 500; color: var(--prefs-muted); }
+.agent-fields :is(label, .agent-field) { display: grid; min-width: 0; gap: 6px; font-size: 12px; font-weight: 500; color: var(--prefs-muted); }
 .agent-fields :is(input, select) { width: 100%; min-width: 0; height: 34px; border: 1px solid var(--ds-border); border-radius: 8px; padding: 0 10px; background: var(--ds-page-canvas); color: var(--ds-foreground); font-size: 13px; font-variant-numeric: tabular-nums; outline: none; }
 .agent-fields select { appearance: none; padding-right: 28px; cursor: pointer; }
 .agent-fields :is(input, select):focus-visible { border-color: var(--ds-ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-ring) 25%, transparent); }
@@ -163,7 +163,7 @@
 .agent-expand { transition: background-color var(--p2-response, 145ms) var(--p2-ease, ease), color var(--p2-response, 145ms) var(--p2-ease, ease); }
 .agent-expand svg { transition: transform var(--p2-response, 145ms) var(--p2-ease, ease); }
 .agent-options {
-  border-color: var(--p2-edge-subtle, var(--prefs-line));
+  border-color: transparent;
   background: color-mix(in srgb, var(--p2-subtle, var(--prefs-wash)) 72%, transparent);
 }
 .agent-fields :is(input, select):focus-visible {

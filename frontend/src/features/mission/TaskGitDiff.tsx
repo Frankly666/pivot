@@ -3,14 +3,14 @@ import { parseDiffFromFile, type FileDiffMetadata, type FileOptions, type Hunk }
 import { ChevronDown } from 'lucide-react'
 import type { GitFileBody } from '../../contracts/gitEvidence'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../vendor/orca/src/renderer/src/components/native-chat/tools/diffs/native-chat-diff-worker-pool'
+import { NATIVE_CHAT_DIFF_RENDER_OPTIONS, warmNativeChatDiffHighlighter } from '../../shared/orca/diffWorkerPool'
 import { TaskGitCounts, type GitLineCounts } from './TaskGitCounts'
 import './taskGitEvidence.css'
 
 // Orca v1.4.310 NativeChatDiffCardBody: same stacked classic diff,
 // no inner file heading and matching chat tokens. No EditProvider or actions.
 // Only the sticky column, not the lines behind it, needs an opaque surface.
-const scrollGutterCSS = '[data-overflow=scroll] [data-gutter]{background-color:var(--surface,light-dark(#fff,#1b1b1d))}'
+const scrollGutterCSS = '[data-overflow=scroll] [data-gutter]{background-color:var(--p2-surface)}'
 const diffOptions = {
   ...NATIVE_CHAT_DIFF_RENDER_OPTIONS,
   diffStyle: 'unified', disableFileHeader: true, hunkSeparators: 'simple',

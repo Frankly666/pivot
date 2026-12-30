@@ -1,27 +1,20 @@
 """A private workflow draft is data, not a directory, executable bundle or registry entry."""
 from __future__ import annotations
-
 import hashlib
 import re
 from typing import Any
-
 import yaml
 from pydantic import ValidationError
-
 from pivot_app.plugin.loader import PluginManifest, _NAME_RE
 from pivot_ledger.redact import has_credential
-
 MAX_MANIFEST_BYTES = 16 * 1024
 _REQUIRED = {"apiVersion", "name", "version", "summary", "when_to_use", "access", "runner", "outputs"}
 _TEXT = re.compile(r"[\w ,.!?()，。；：、？！（）《》“”‘’·—-]+")
 _VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
-
-
 class _ManifestLoader(yaml.SafeLoader):
     """A small tree only. Reject aliases, custom tags and duplicate keys before validation."""
     depth = 0
     nodes = 0
-
     def compose_node(self, parent, index):
         event = self.peek_event()
         self.nodes += 1
@@ -32,7 +25,6 @@ class _ManifestLoader(yaml.SafeLoader):
             return super().compose_node(parent, index)
         finally:
             self.depth -= 1
-
     def construct_mapping(self, node, deep=False):
         seen = set()
         for key, _ in node.value:
@@ -40,8 +32,6 @@ class _ManifestLoader(yaml.SafeLoader):
                 raise yaml.YAMLError("unsupported or repeated key")
             seen.add(key.value)
         return super().construct_mapping(node, deep=deep)
-
-
 def _check_fields(m: PluginManifest) -> None:
     if not _REQUIRED.issubset(m.model_fields_set) or m.apiVersion != "pivot.plugin/v1":
         raise ValueError("请按 pivot.plugin/v1 提供名称、版本、摘要、适用场景、权限、输出和执行器。")
@@ -60,8 +50,6 @@ def _check_fields(m: PluginManifest) -> None:
     for field in (m.summary, m.when_to_use, m.coordination.prompt or "无"):
         if not field.strip() or not _TEXT.fullmatch(field) or has_credential(field):
             raise ValueError("摘要、场景和协调提示只接受单行简短说明，不要包含地址、脚本或凭据。")
-
-
 def preview_manifest(source: str) -> dict[str, Any]:
     """Return only validated fields; the digest binds confirmation to the exact UTF-8 source."""
     encoded = source.encode("utf-8")

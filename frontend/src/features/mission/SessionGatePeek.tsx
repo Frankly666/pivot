@@ -16,6 +16,7 @@ import { CloseGlyph } from '../../ui/primitives'
 import { CardSheet } from './CardSheet'
 import { BoardDock } from './BoardDock'
 import { sessionCardActions } from './sessionGates'
+import { useBodyFlag } from '../../ui/surfaceState'
 
 export function SessionGatePeek({ item, gate, connected, compact, onClose, onRunAction }: {
   readonly item: WorkItemDto
@@ -25,6 +26,7 @@ export function SessionGatePeek({ item, gate, connected, compact, onClose, onRun
   readonly onClose: () => void
   readonly onRunAction: (action: CardAction, text?: string) => void
 }) {
+  useBodyFlag('peekOpen', true)
   const actions = sessionCardActions(item, [gate])
   const sheet = actions[0]
   const [folded, setFolded] = useState(false)

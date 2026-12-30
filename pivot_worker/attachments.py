@@ -1,17 +1,11 @@
-"""Lease-scoped private attachment downloads for one isolated Job."""
 from __future__ import annotations
-
 import hashlib
 import os
 import re
 from pathlib import Path
 from typing import Any
-
 from pivot_worker.protocol import WorkerHttpClient
-
 _EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt", "text/markdown": ".md"}
-
-
 def download_attachment(client: WorkerHttpClient, handle: str, job: dict[str, Any]) -> bytes:
     from urllib.parse import quote, urlencode
     path = f"/api/v1/worker/attachments/{quote(handle, safe='')}"
@@ -20,8 +14,6 @@ def download_attachment(client: WorkerHttpClient, handle: str, job: dict[str, An
     if status != 200:
         raise RuntimeError(f"attachment download denied ({status})")
     return data
-
-
 def materialize_attachments(client: WorkerHttpClient, job: dict[str, Any], root: Path) -> tuple[Path, ...]:
     refs = list(job.get("attachments") or [])
     if not refs:

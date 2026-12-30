@@ -152,6 +152,7 @@
 
 .pv-guide form { display: grid; gap: 12px; }
 .pv-form { display: grid; gap: 12px; }
+.pv-field { display: grid; gap: 6px; font-size: 13px; color: var(--p2-muted); }
 .pv-guide label {
   display: grid;
   gap: 6px;

@@ -1,4 +1,3 @@
-"""Session-scoped, per-subject history reads for Super Agent."""
 from itertools import zip_longest
 import re
 
@@ -67,11 +66,6 @@ def history(db, session_id, task_id, query, queries, limit):
 
 
 def conversation_matches(db, message, cards):
-    """Recover explicitly named, prior non-card answers in the same session.
-
-    Match a full leading subject delimited in the original message. The latest
-    statement wins, including a later correction or withdrawal.
-    """
     from sqlalchemy.orm import aliased
     from pivot_ledger.memory import excerpt
     user, reply = aliased(S.Message), aliased(S.Message)

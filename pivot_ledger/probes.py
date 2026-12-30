@@ -1,4 +1,3 @@
-"""Probe transitions share the task fence with claims, cancellation and receipts."""
 from sqlalchemy import select
 from pivot_ledger import schema as S
 from pivot_ledger.coordination import event

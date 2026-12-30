@@ -57,6 +57,10 @@ export class FakeNode {
   private fieldValue = ''
   get value(): string { return this.fieldValue }
   set value(text: string) { this.fieldValue = text; this.attributes.set('value', text) }
+  get defaultValue(): string { return this.fieldValue }
+  set defaultValue(text: string) { if (!this.fieldValue) this.fieldValue = text }
+  get nodeValue(): string { return this.fieldValue }
+  set nodeValue(text: string) { this.fieldValue = text }
   /** React 19 writes inline styles via CSSStyleDeclaration.setProperty for custom props. */
   style = Object.assign({} as Record<string, string>, {
     setProperty(this: Record<string, string>, name: string, value: string) { this[name] = value },

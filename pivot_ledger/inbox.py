@@ -1,4 +1,3 @@
-"""Internal wake rows share turn fencing. They are never projected as user input."""
 import uuid
 from sqlalchemy import exists, select
 from pivot_ledger import schema as S
@@ -60,7 +59,7 @@ def take_batch(db, row, view):
     from pivot_ledger.presentation import eligible, request_mode
     task = db.get(S.Task, row.task_id) if row.task_id else None
     task_eligible = eligible(task)
-    if (row.session_id.startswith('daily:') or row.role != 'user'
+    if (row.session_id.startswith('daily:') or row.role != 'user' or row.text.lstrip().startswith('@')
             or (request_mode(row) and task_eligible)
             or any(b.get('kind') in {'attachments', 'repo_pin'} for b in row.blocks)):
         return view, []
@@ -69,7 +68,7 @@ def take_batch(db, row, view):
         .order_by(S.Message.created_at, S.Message.id).limit(7))
     ids, lines = [], [row.text]
     for other in rest:
-        if (other.channel != row.channel or other.blocks != row.blocks or other.role != 'user'
+        if (other.channel != row.channel or other.blocks != row.blocks or other.role != 'user' or other.text.lstrip().startswith('@')
                 or (request_mode(other) and task_eligible)):
             break
         if sum(map(len, lines)) + len(other.text) + len(lines) > 4000:

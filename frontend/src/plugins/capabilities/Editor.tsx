@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CapabilityDefinition, Tier } from '../../contracts/capabilities'
+import { CraftSelect } from '../../ui/CraftSelect'
 import { commandArgs, keys, localConsole, parsePaste, parseServer, split, tiers } from './definitions'
 
 interface Props {
@@ -56,19 +57,26 @@ export function Editor({ initial, editing, executable, disabled, onCancel, save 
     onSubmit={e => { e.preventDefault(); submit(new FormData(e.currentTarget)) }}>
     <fieldset disabled={disabled}>
       {editing && !initial.content && <p className="cap-form__note">当前接口只返回摘要。请重新填写完整定义，保存后替换原内容。</p>}
-      {form.kind !== 'skill' && <label>接入方式<select value={form.kind === 'tool' ? 'tool' : http ? 'http' : 'stdio'}
-        onChange={e => { setForm({ ...form, kind: e.target.value === 'tool' ? 'tool' : 'mcp' }); setHttp(e.target.value === 'http'); setNames('') }}>
-        {(!editing || form.kind === 'mcp') && <><option value="http">HTTP MCP</option><option value="stdio">本地 stdio MCP</option></>}
-        {(!editing || form.kind === 'tool') && <option value="tool">本地 Tool</option>}
-      </select></label>}
+      {form.kind !== 'skill' && <div className="cap-form__field"><span>接入方式</span><CraftSelect
+        ariaLabel="接入方式"
+        value={form.kind === 'tool' ? 'tool' : http ? 'http' : 'stdio'}
+        options={[
+          ...((!editing || form.kind === 'mcp') ? [{ value: 'http', label: 'HTTP MCP' }, { value: 'stdio', label: '本地 stdio MCP' }] : []),
+          ...((!editing || form.kind === 'tool') ? [{ value: 'tool', label: '本地 Tool' }] : []),
+        ]}
+        onChange={next => { setForm({ ...form, kind: next === 'tool' ? 'tool' : 'mcp' }); setHttp(next === 'http'); setNames('') }}
+      /></div>}
       {form.kind === 'mcp' && <label>导入配置<input readOnly placeholder="在此粘贴 MCP JSON 自动填充" onPaste={e => { e.preventDefault(); paste(e.clipboardData.getData('text')) }} /></label>}
       <label>名称<input required maxLength={60} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label>标识 slug<input required readOnly={editing} pattern="[a-z][a-z0-9\-]{1,39}" placeholder="小写字母开头，2–40 位" value={form.slug} onChange={e => setForm({ ...form, slug: e.target.value })} /></label>
       <label className="span">摘要<input maxLength={200} value={form.summary} onChange={e => setForm({ ...form, summary: e.target.value })} /></label>
       <label>分类<input maxLength={40} value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} /></label>
-      <label>权限<select value={form.access_tier} onChange={e => setForm({ ...form, access_tier: e.target.value as Tier })}>
-        {Object.entries(tiers).map(([tier, name]) => <option key={tier} value={tier}>{name}</option>)}
-      </select></label>
+      <div className="cap-form__field"><span>权限</span><CraftSelect
+        ariaLabel="权限"
+        value={form.access_tier}
+        options={Object.entries(tiers).map(([tier, name]) => ({ value: tier, label: name }))}
+        onChange={next => setForm({ ...form, access_tier: next as Tier })}
+      /></div>
       <label>执行器<input name="executors" defaultValue={form.executors.join(', ')} placeholder="多个用逗号分隔" /></label>
       <label>节点要求<input name="requires" defaultValue={form.requires.join(', ')} placeholder="可选，多个用逗号分隔" /></label>
       {form.kind === 'skill' && <label className="span">SKILL.md<textarea rows={8} required value={form.content ?? ''} onChange={e => setForm({ ...form, content: e.target.value })} /></label>}

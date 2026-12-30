@@ -20,7 +20,21 @@
   box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
 }
 
-.tb-dialog[open] { display: flex; flex-direction: column; }
+.tb-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: tb-dialog-enter var(--p2-dur-med, 200ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes tb-dialog-enter {
+  from { opacity: 0; transform: translate3d(0, calc(-50% + 6px), 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, -50%, 0) scale(1); }
+}
+
+@keyframes tb-reveal {
+  from { opacity: 0; transform: translate3d(0, -3px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
 
 .tb-dialog header,
 .tb-dialog footer,
@@ -123,12 +137,17 @@
 
 .tb-dialog details { min-width: 0; flex: 1 1 auto; }
 .tb-dialog details > :not(summary) { margin-top: 8px; }
+.tb-dialog details[open] > :not(summary) {
+  animation: tb-reveal var(--p2-dur-fast, 160ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
 .tb-dialog summary {
   min-height: var(--tb-target);
   line-height: var(--tb-target);
   color: var(--p2-muted);
   cursor: pointer;
+  transition: color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
+.tb-dialog summary:hover { color: var(--p2-ink); }
 .tb-dialog summary:focus-visible { outline: 2px solid var(--p2-ring, var(--p2-accent)); outline-offset: 2px; border-radius: 6px; }
 .tb-dialog details pre { margin-top: 8px; }
 
@@ -160,7 +179,11 @@
   padding: 12px 14px;
   text-align: left;
   white-space: normal;
+  transition: background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
+.tb-dialog .tb-row:active:not(:disabled) { transform: scale(0.99); }
 .tb-dialog .tb-row__main { display: grid; gap: 2px; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
 .tb-dialog .tb-row__main small { color: var(--p2-muted); font-size: 12px; font-weight: 400; }
 .tb-dialog .tb-row__action { flex: none; color: var(--p2-muted); font-size: 12px; }
@@ -227,8 +250,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tb-dialog,
+  .tb-dialog::backdrop,
   .tb-dialog * {
-    animation: none;
-    transition: none;
+    animation: none !important;
+    transition: none !important;
   }
+}
+:root[data-reduced-motion='true'] .tb-dialog,
+:root[data-reduced-motion='true'] .tb-dialog::backdrop,
+:root[data-reduced-motion='true'] .tb-dialog * {
+  animation: none !important;
+  transition: none !important;
 }

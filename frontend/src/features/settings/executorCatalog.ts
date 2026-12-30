@@ -45,4 +45,22 @@ export const GUIDES: Record<string, { use: string; url: string; command: string 
   codex: { use: '编写代码、审查变更和修复缺陷', url: 'https://github.com/openai/codex', command: 'codex' },
   cursor: { use: '在终端中搜索项目并编辑多个文件', url: 'https://cursor.com/cli', command: 'cursor-agent' },
   pi: { use: '用轻量命令行助手处理脚本与代码', url: 'https://pi.dev', command: 'pi' },
+  gemini: { use: 'Google 官方命令行 Agent，支持 ACP 标准协议', url: 'https://github.com/google-gemini/gemini-cli', command: 'gemini' },
+  opencode: { use: '开源多模型编程 Agent，原生支持 ACP 协议', url: 'https://opencode.ai', command: 'opencode' },
+  goose: { use: 'Block 开源通用 Agent，原生支持 ACP 与 MCP', url: 'https://block.github.io/goose/', command: 'goose' },
+}
+
+export interface AgentInstallMeta {
+  readonly protocol: 'native' | 'acp'
+  readonly installCmd: string
+}
+
+export const AGENT_INSTALL_META: Readonly<Record<string, AgentInstallMeta>> = {
+  'claude-code': { protocol: 'native', installCmd: 'npm install -g @anthropic-ai/claude-code' },
+  codex: { protocol: 'native', installCmd: 'npm install -g @openai/codex' },
+  cursor: { protocol: 'native', installCmd: 'curl https://cursor.com/install -fsS | bash' },
+  pi: { protocol: 'native', installCmd: 'npm install -g @earendil-works/pi-coding-agent' },
+  gemini: { protocol: 'acp', installCmd: 'npm install -g @google/gemini-cli' },
+  opencode: { protocol: 'acp', installCmd: 'npm install -g opencode-ai' },
+  goose: { protocol: 'acp', installCmd: 'curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash' },
 }

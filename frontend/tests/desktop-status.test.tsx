@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { WorkerNodeDto } from '../src/contracts/api'
 import {
-  DesktopStatusBar, onlineWorkerCount, summarizeWorkers, workerHeartbeatCount,
+  DesktopStatusBar, onlineReadyAgents, onlineWorkerCount, summarizeWorkers, workerHeartbeatCount,
   workerReadinessDetail, workerReadinessLabel, workerReadinessTone,
 } from '../src/features/shell/DesktopStatusBar'
 import { INITIAL_STATE } from '../src/lib/store'
@@ -111,5 +111,21 @@ describe('desktop status bar', () => {
       expect(host.querySelector('button')).toBeNull()
       expect(host.textContent).toContain(props.model)
     } finally { unmount() }
+  })
+
+  it('shows ready agents count when readyAgents is provided and keeps priority order', () => {
+    const multi: WorkerNodeDto = {
+      ...worker,
+      id: 'cvm',
+      last_seen_at: new Date(now - 5_000).toISOString(),
+      labels: { coordinator_v1: true, 'executor:gemini': '0.74.1', 'executor:codex': '0.180.0', 'executor:claude-code': '2.1.358' },
+    }
+    const agents = onlineReadyAgents([multi], now)
+    expect(agents).toEqual(['claude-code', 'codex', 'gemini'])
+    const html = renderToStaticMarkup(
+      <DesktopStatusBar view={connected} onlineWorkers={1} workerTotal={1} workerHeartbeat={1} readyAgents={agents} model="workbuddy/hy4.1-flash" />,
+    )
+    expect(html).toContain('3 个 Agent 就绪 · 1 台主机')
+    expect(html).not.toContain('1 / 1 个节点就绪')
   })
 })

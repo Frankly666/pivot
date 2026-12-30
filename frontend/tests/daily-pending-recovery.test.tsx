@@ -730,7 +730,7 @@ describe('Daily pending recovery', () => {
       await fire(host.querySelector('[aria-label="发送"]')!, 'click')
       await flush()
       expect(posts).toBe(1)
-      const threadButton = [...host.querySelectorAll('button')].find(node => node.getAttribute('title') === '线程乙')!
+      const threadButton = [...host.querySelectorAll('button')].find(node => node.textContent?.trim() === '线程乙')!
       await fire(threadButton, 'click')
       await flush()
       expect(host.textContent).toContain('有 1 条发送待核对')

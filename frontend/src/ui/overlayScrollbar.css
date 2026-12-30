@@ -1,0 +1,220 @@
+/* Episode 032 · Overlay scrollbar, turn ticks, search ticks, date bubble, sticky table bar. */
+
+.p2-native-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.p2-native-scroll-hidden::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.p2-scroll-rail {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  z-index: 12;
+  width: 16px;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+
+.p2-scroll-rail[data-hidden='true'] {
+  pointer-events: none;
+}
+
+.p2-scroll-rail--menu {
+  right: 6px;
+  width: 10px;
+}
+
+.p2-scroll-rail__thumb {
+  position: absolute;
+  right: 3px;
+  width: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 26%, transparent);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.p2-scroll-rail[data-visible='true'] .p2-scroll-rail__thumb,
+.p2-scroll-rail[data-hovered='true'] .p2-scroll-rail__thumb,
+.p2-scroll-rail[data-dragging='true'] .p2-scroll-rail__thumb {
+  opacity: 1;
+}
+
+.p2-scroll-rail[data-hovered='true'] .p2-scroll-rail__thumb,
+.p2-scroll-rail[data-dragging='true'] .p2-scroll-rail__thumb {
+  width: 8px;
+  background: color-mix(in srgb, var(--p2-ink) 40%, transparent);
+}
+
+.p2-scroll-rail[data-dragging='true'] .p2-scroll-rail__thumb {
+  background: color-mix(in srgb, var(--p2-ink) 56%, transparent);
+}
+
+/* Conversation turn ticks / search match ticks (Ep 032). */
+.p2-scroll-tick {
+  position: absolute;
+  right: 3px;
+  width: 8px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 38%, transparent);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.p2-scroll-tick--match {
+  opacity: 0.72;
+  background: var(--p2-wait, var(--p2-accent));
+}
+
+.p2-scroll-rail[data-hovered='true'] .p2-scroll-tick,
+.p2-scroll-rail[data-dragging='true'] .p2-scroll-tick,
+.p2-scroll-tick:focus-visible {
+  opacity: 0.85;
+}
+
+@media (hover: hover) {
+  .p2-scroll-tick:hover {
+    width: 11px;
+    opacity: 1;
+    background: var(--p2-ink);
+  }
+}
+
+.p2-scroll-tick:focus-visible {
+  outline: 2px solid var(--p2-ring, var(--p2-ink));
+  outline-offset: 2px;
+}
+
+.p2-scroll-tip {
+  position: fixed;
+  z-index: 1200;
+  max-width: 248px;
+  padding: 7px 10px;
+  border: 1px solid var(--p2-border);
+  border-radius: 10px;
+  background: var(--p2-surface);
+  color: var(--p2-ink);
+  box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  pointer-events: none;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.p2-scroll-tip__q {
+  margin: 0;
+  font-weight: 560;
+  color: var(--p2-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p2-scroll-tip__a {
+  margin: 2px 0 0;
+  color: var(--p2-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.p2-scroll-bubble {
+  position: absolute;
+  right: 22px;
+  padding: 3px 8px;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-surface);
+  color: var(--p2-ink);
+  box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* Ep 032 · Sticky horizontal table scrollbar (opaque solid fill + 2px canvas halo). */
+.p2-sticky-table {
+  position: relative;
+  min-width: 0;
+}
+
+.p2-sticky-table__viewport {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+}
+
+.p2-sticky-table__viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.p2-sticky-table__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  height: 12px;
+  margin-top: -2px;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.p2-sticky-table__track {
+  position: relative;
+  height: 100%;
+  cursor: pointer;
+}
+
+.p2-sticky-table__thumb {
+  position: absolute;
+  top: 2px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 24%, var(--p2-bg));
+  outline: 2px solid var(--p2-bg);
+  cursor: grab;
+}
+
+.p2-sticky-table__thumb:active {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--p2-ink) 40%, var(--p2-bg));
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .p2-scroll-rail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p2-scroll-rail__thumb,
+  .p2-scroll-tick {
+    transition: none !important;
+  }
+}
+:root[data-reduced-motion='true'] .p2-scroll-rail__thumb,
+:root[data-reduced-motion='true'] .p2-scroll-tick {
+  transition: none !important;
+}

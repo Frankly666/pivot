@@ -55,28 +55,33 @@ export function PageNotice({
 }
 
 export type PluginStateVariant = 'loading' | 'empty' | 'error' | 'offline'
+export type PluginStatePresentation = 'wireframe' | 'icon' | 'mini' | 'text'
 
 /** Shared loading / empty / error / offline block. Offline and error states never
  * render alongside an empty-data claim. */
 export function PluginState({
   variant,
+  presentation = 'icon',
   title,
   description,
   icon,
   onRetry,
   retryLabel = '重试',
   action,
+  secondaryAction,
   compact,
   className,
   role,
 }: {
   variant: PluginStateVariant
+  presentation?: PluginStatePresentation
   title: ReactNode
   description?: ReactNode
   icon?: LucideIcon
   onRetry?: () => void
   retryLabel?: string
   action?: ReactNode
+  secondaryAction?: ReactNode
   compact?: boolean
   className?: string
   role?: 'status' | 'alert'
@@ -112,27 +117,64 @@ export function PluginState({
       </div>
     )
   }
+  if (presentation === 'text') {
+    return (
+      <p
+        className={`p2p-state-text${className ? ` ${className}` : ''}`}
+        role={computedRole}
+        data-state-variant={variant}
+        data-state-presentation="text"
+      >
+        {title}
+      </p>
+    )
+  }
+  const effectiveActions = action != null || secondaryAction != null || onRetry
   return (
     <div
-      className={`p2p-state p2p-state--${variant}${compact ? ' p2p-state--compact' : ''}${className ? ` ${className}` : ''}`}
+      className={`p2p-state p2p-state--${variant} p2p-state--${presentation}${compact ? ' p2p-state--compact' : ''}${className ? ` ${className}` : ''}`}
       role={computedRole}
       data-state-variant={variant}
+      data-state-presentation={presentation}
     >
-      <span className="p2p-state__icon" aria-hidden="true">
-        <Icon size={16} />
-      </span>
-      <p className="p2p-state__title">{title}</p>
-      {description != null && description !== '' && <p className="p2p-state__desc">{description}</p>}
-      {(action != null || onRetry) && (
-        <div className="p2p-state__actions">
-          {onRetry && (
-            <button type="button" className="p2p-btn" onClick={onRetry}>
-              <RefreshCw size={16} aria-hidden="true" />
-              {retryLabel}
-            </button>
-          )}
-          {action}
+      {presentation === 'wireframe' ? (
+        <div className="p2p-state__wireframe" aria-hidden="true">
+          <div className="p2p-state__wire-row"><span className="p2p-state__wire-dot" /><span className="p2p-state__wire-bar is-wide" /></div>
+          <div className="p2p-state__wire-row"><span className="p2p-state__wire-dot" /><span className="p2p-state__wire-bar" /></div>
+          <div className="p2p-state__wire-row"><span className="p2p-state__wire-dot" /><span className="p2p-state__wire-bar is-short" /></div>
         </div>
+      ) : (
+        <span className="p2p-state__icon" aria-hidden="true">
+          <Icon size={presentation === 'mini' ? 14 : 16} />
+        </span>
+      )}
+      {presentation === 'mini' ? (
+        <>
+          <span className="p2p-state__title">{title}</span>
+          {effectiveActions && (
+            <span className="p2p-state__actions">
+              {onRetry && <button type="button" className="p2p-btn p2p-btn--ghost" onClick={onRetry}>{retryLabel}</button>}
+              {action}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="p2p-state__title">{title}</p>
+          {description != null && description !== '' && <p className="p2p-state__desc">{description}</p>}
+          {effectiveActions && (
+            <div className="p2p-state__actions">
+              {onRetry && (
+                <button type="button" className="p2p-btn p2p-btn--primary" onClick={onRetry}>
+                  <RefreshCw size={16} aria-hidden="true" />
+                  {retryLabel}
+                </button>
+              )}
+              {action}
+              {secondaryAction}
+            </div>
+          )}
+        </>
       )}
     </div>
   )

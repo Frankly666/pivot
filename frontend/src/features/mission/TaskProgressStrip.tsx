@@ -21,7 +21,7 @@ export function LiveElapsed({ start }: { readonly start: number }) {
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     tick(Date.now())
-    const timer = window.setInterval(() => tick(Date.now()), 1000)
+    const timer = window.setInterval(() => { if (!document.hidden) tick(Date.now()) }, 1000)
     return () => window.clearInterval(timer)
   }, [start])
   return formatOffset(now - start)
@@ -54,8 +54,8 @@ export function TaskProgressSummary({ progress, active = true }: { readonly prog
         {progress.tool && <span><Wrench size={16} aria-hidden="true" />工具 · {progress.tool}</span>}
         {live && <span className="task-progress-strip__live" aria-label="正在执行"><i aria-hidden="true" /></span>}
       </div>}
-      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={16} aria-hidden="true" />{progress.result}</p>}
-      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={16} aria-hidden="true" />{progress.failure}</p>}
+      {progress.result && <p className="task-progress-strip__outcome is-result"><Check size={16} aria-hidden="true" /><span>{progress.result}</span></p>}
+      {progress.failure && <p className="task-progress-strip__outcome is-failure"><AlertTriangle size={16} aria-hidden="true" /><span>{progress.failure}</span></p>}
     </div>
   )
 }

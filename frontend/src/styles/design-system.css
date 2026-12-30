@@ -212,7 +212,7 @@
   border-radius: var(--ds-radius-board-card);
   background: var(--ds-board-card);
   box-shadow: var(--ds-surface-shadow);
-  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), border-color var(--ds-dur-fast) var(--ds-ease-out), box-shadow var(--ds-dur-fast) var(--ds-ease-out);
+  transition: background-color var(--ds-dur-fast) var(--ds-ease-out), border-color var(--ds-dur-fast) var(--ds-ease-out);
 }
 .card:hover .card__underlay {
   border-color: color-mix(in oklab, var(--ds-foreground) 15%, transparent);
@@ -372,7 +372,7 @@
    * them at the Pivot tokens on :root. The donor's own var() chain is kept. */
   --default-transition-duration: .15s;
   --default-transition-timing-function: cubic-bezier(.4, 0, .2, 1);
-  transition-property: color, background-color, border-color, box-shadow, translate;
+  transition-property: color, background-color, border-color, translate;
   transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
   transition-duration: var(--tw-duration, var(--default-transition-duration));
   /* The donor utility declares no delay / behavior, so live computes the CSS
@@ -558,8 +558,6 @@
 .mission-peek .mission-modal-composer .mission-composer-dock[data-slot='composer-shell'] {
   border-radius: var(--ds-radius-lg);
   background: var(--ds-surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: 0 0 0 1px var(--ds-input, var(--ds-border)), var(--ds-surface-shadow);
 }
 /* Peek comment footer: model pickers are not part of the vendor comment input; kept in DOM

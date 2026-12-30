@@ -1,5 +1,3 @@
-"""Loopback CLI settings. Read only the credential needed for this operation."""
-
 import os
 import re
 
@@ -17,7 +15,10 @@ def client_settings(dispatch: bool) -> tuple[int, str]:
 
 
 def contains_local_secret(goal: str) -> bool:
-    return any(token and token in goal for token in (
-        os.environ.get("PIVOT_SUPER_AGENT_QUERY_TOKEN"),
-        os.environ.get("PIVOT_SUPER_AGENT_DISPATCH_TOKEN"),
-    ))
+    return any(
+        token and token in goal
+        for token in (
+            os.environ.get("PIVOT_SUPER_AGENT_QUERY_TOKEN"),
+            os.environ.get("PIVOT_SUPER_AGENT_DISPATCH_TOKEN"),
+        )
+    )

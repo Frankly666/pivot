@@ -1,10 +1,16 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Dialog, HoverCard } from 'radix-ui'
 import { ArrowUpRight, FileText, X } from 'lucide-react'
 import { Markdown } from '../../lib/markdown'
+import { SuperAgentMark } from '../../ui/PivotBrandMarks'
 import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
+import { LOBE_MARKS } from '../../vendor/lobe-icons/index'
+import { listenOutsideScrollDismiss } from '../../ui/floatingCollision'
+import { HOVER_TIMING, useHoverGroup } from '../../ui/hoverIntent'
+import { isPointInSafeTriangle, SAFE_MENU_TIMING, type Point2D } from '../../ui/waitingMotion'
 import { CopyButton } from './CopyButton'
 import { cleanMarkdownSnippet } from './summaryText'
+import { useState } from 'react'
 
 export interface CardSummaryMeta {
   readonly heading: string
@@ -43,7 +49,9 @@ function ConclusionFooter({ meta, hint }: { readonly meta: CardSummaryMeta; read
   return (
     <div className="card-conclusion__foot">
       <span className="card-conclusion__origin">
-        {meta.agent && <ExecutorAgentIcon executorClass={meta.agent} size={14} />}
+        {meta.agent && (LOBE_MARKS[meta.agent]
+          ? <ExecutorAgentIcon executorClass={meta.agent} size={14} className="worker-mark-20" />
+          : <SuperAgentMark size={14} strokeWidth={1.85} />)}
         {meta.agentLabel && <span>{meta.agentLabel}</span>}
         {meta.age && <span className="card-conclusion__age">{meta.age}</span>}
       </span>
@@ -54,27 +62,81 @@ function ConclusionFooter({ meta, hint }: { readonly meta: CardSummaryMeta; read
 
 /** One-line summary on the card face; hover reveals the full conclusion on web,
  * and a compact icon opens a refined bottom sheet on mobile or touch screens. */
-export function CardSummary({ id, detail, hasDetail, meta, children }: CardSummaryProps) {
+export const CardSummary = memo(function CardSummary({ id, detail, hasDetail, meta, children }: CardSummaryProps) {
   const [sheetOpen, setSheetOpen] = useState(false)
+  const hover = useHoverGroup('board-cards', {
+    delayMs: HOVER_TIMING.previewDelayMs,
+    closeBufferMs: HOVER_TIMING.closeBufferMs,
+  })
+  const contentRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLDivElement>(null)
+  const lastPointer = useRef<Point2D | null>(null)
+  const safeHoldTimer = useRef<number>(0)
+
+  useEffect(() => () => {
+    window.clearTimeout(safeHoldTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (!hover.open) return
+    return listenOutsideScrollDismiss(contentRef.current, hover.closeNow, triggerRef.current)
+  }, [hover.closeNow, hover.open])
+
   if (!hasDetail) {
     return <div className="card__body" id={id}>{children}</div>
   }
+
+  // Ep 025 warm-start preview card + Ep 002 safe-triangle guard + Ep 026 scroll dismiss.
+  const scheduleOpen = () => {
+    window.clearTimeout(safeHoldTimer.current)
+    hover.enter()
+  }
+
+  const scheduleClose = (event?: MouseEvent) => {
+    window.clearTimeout(safeHoldTimer.current)
+    const rect = contentRef.current?.getBoundingClientRect()
+    const prev = lastPointer.current
+    const curr = event ? { x: event.clientX, y: event.clientY } : null
+    const inTriangle = Boolean(
+      hover.open && rect && prev && curr && (
+        isPointInSafeTriangle(curr, prev, rect, 'right') || isPointInSafeTriangle(curr, prev, rect, 'left')
+      ),
+    )
+    if (inTriangle) {
+      hover.cancelClose()
+      safeHoldTimer.current = window.setTimeout(hover.closeNow, SAFE_MENU_TIMING.maxHoldMs)
+      return
+    }
+    hover.leave()
+  }
+
   return (
     <div className="card__summary-wrap">
-      <HoverCard.Root openDelay={220} closeDelay={180}>
+      <HoverCard.Root open={hover.open} onOpenChange={(next) => (next ? hover.enter() : hover.closeNow())} openDelay={HOVER_TIMING.previewDelayMs} closeDelay={HOVER_TIMING.closeBufferMs}>
         <HoverCard.Trigger asChild>
-          <div className="card__body" id={id} data-has-detail="true">
+          <div
+            ref={triggerRef}
+            className="card__body"
+            id={id}
+            data-has-detail="true"
+            onMouseEnter={(event) => { lastPointer.current = { x: event.clientX, y: event.clientY }; scheduleOpen() }}
+            onMouseMove={(event) => { lastPointer.current = { x: event.clientX, y: event.clientY } }}
+            onMouseLeave={(event) => scheduleClose(event)}
+          >
             {children}
           </div>
         </HoverCard.Trigger>
         <HoverCard.Portal>
           <HoverCard.Content
+            ref={contentRef}
             className="card-conclusion-pop"
             data-tone={meta.statusTone}
             side="bottom"
             align="start"
             sideOffset={8}
             collisionPadding={16}
+            onMouseEnter={() => { window.clearTimeout(safeHoldTimer.current); hover.cancelClose() }}
+            onMouseLeave={() => scheduleClose()}
             onClick={stopCardClick}
           >
             <div className="card-conclusion__head">
@@ -145,4 +207,4 @@ export function CardSummary({ id, detail, hasDetail, meta, children }: CardSumma
       </Dialog.Root>
     </div>
   )
-}
+})

@@ -17,6 +17,9 @@ import { ChevronRight, Search, SearchX, X } from 'lucide-react'
 import type { WorkItemDto } from '../../contracts/api'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
 import { buildMissionProjection } from '../mission/missionProjection'
+import { useSearchSurface } from '../../ui/usePopupMotion'
+import { useResultMotion } from './useResultMotion'
+import { useBodyFlag } from '../../ui/surfaceState'
 import './SearchCommand.css'
 
 export interface SearchCommandProps {
@@ -60,9 +63,17 @@ function isImeEvent(event: KeyboardEvent): boolean {
 }
 
 export function SearchCommand({ open, query, onQueryChange, onClose, items, onOpenDetail, returnFocus, onAfterClose }: SearchCommandProps) {
+  useBodyFlag('modalOpen', open)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const paletteRef = useSearchSurface(open,returnFocus)
+  const capture = useResultMotion(listRef,query,open)
   const selectedResult = useRef(false)
+  const initialQuery = useRef(query)
+  const queryRef = useRef(query)
+  const onQueryChangeRef = useRef(onQueryChange)
+  queryRef.current = query
+  onQueryChangeRef.current = onQueryChange
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const listId = `mc-search-list-${baseId}`
   const groups = useMemo(() => searchGroups(items, query), [items, query])
@@ -75,12 +86,16 @@ export function SearchCommand({ open, query, onQueryChange, onClose, items, onOp
   useEffect(() => {
     if (!open) return
     selectedResult.current = false
+    initialQuery.current = queryRef.current
     setActiveIndex(0)
     // Single ESC closes on the capture phase, before dialog handlers; ignore IME.
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || isImeEvent(event)) return
       event.preventDefault()
       event.stopPropagation()
+      if (!selectedResult.current && queryRef.current !== initialQuery.current) {
+        onQueryChangeRef.current(initialQuery.current)
+      }
       onClose()
     }
     document.addEventListener('keydown', handleEsc, true)
@@ -113,6 +128,7 @@ export function SearchCommand({ open, query, onQueryChange, onClose, items, onOp
   }
 
   const clearQuery = () => {
+    capture()
     onQueryChange('')
     setActiveIndex(0)
     inputRef.current?.focus({ preventScroll: true })
@@ -146,7 +162,7 @@ export function SearchCommand({ open, query, onQueryChange, onClose, items, onOp
 
   return (
     <div className="mc-search__overlay" data-mc="search-command" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <div className="mc-search" data-search-palette="" onKeyDown={keepDialogFocus} role="dialog" aria-modal="true" aria-label="搜索">
+      <div ref={paletteRef} className="mc-search" data-search-palette="" onKeyDown={keepDialogFocus} role="dialog" aria-modal="true" aria-label="搜索">
         <div className="mc-search__frame" data-mc="command-palette">
           <div className="mc-search__input-row">
             <Search size={16} className="mc-search__input-icon" aria-hidden="true" />
@@ -163,7 +179,7 @@ export function SearchCommand({ open, query, onQueryChange, onClose, items, onOp
               aria-controls={rows.length > 0 ? listId : undefined}
               aria-autocomplete="list"
               aria-activedescendant={activeRow ? optionId(active) : undefined}
-              onChange={(event) => { onQueryChange(event.target.value); setActiveIndex(0) }}
+              onChange={(event) => { capture(); onQueryChange(event.target.value); setActiveIndex(0) }}
               onKeyDown={onInputKeyDown}
             />
             {query && <button type="button" className="mc-search__icon-button" aria-label="清空搜索"

@@ -1,14 +1,60 @@
-"""Single source of truth for Pivot executor classes (Capability Seam #1).
-
-Replaces 6+ scattered hardcoded executor lists across onboarding, turns,
-local_worker, daily_config_ops, and cloud_business. Adding a new executor
-adapter registers once here without modifying pivot_ledger or route logic.
-"""
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+WORKSPACE_LOCAL_BIN = Path("/srv/workspace/.local/bin")
+
+
+def _extra_cli_dirs(extra_dirs: Sequence[Path] = ()) -> tuple[Path, ...]:
+    return (*extra_dirs, WORKSPACE_LOCAL_BIN, Path.home() / ".local" / "bin", Path.home() / ".npm-global" / "bin", Path("/opt/node-current/bin"))
+
+
+def find_cli_binary(binary: str, *, extra_dirs: Sequence[Path] = (), which: Callable[[str], str | None] = shutil.which) -> str | None:
+    found = which(binary)
+    if found:
+        return found
+    if which is not shutil.which:
+        return None
+    for folder in _extra_cli_dirs(extra_dirs):
+        candidate = folder / binary
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def augmented_path(workspace: Path | None = None) -> str:
+    entries: list[str] = []
+    raw = [*( [str(workspace / ".local" / "bin")] if workspace is not None else [] ),
+           str(WORKSPACE_LOCAL_BIN), "/opt/node-current/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    for item in raw:
+        if item and item not in entries:
+            entries.append(item)
+    return os.pathsep.join(entries)
+
+
+def cli_login_ready(executor_id: str, binary: str | None) -> bool:
+    if executor_id != "cursor":
+        return True
+    if os.environ.get("CURSOR_API_KEY"):
+        return True
+    if not binary:
+        return False
+    try:
+        proc = subprocess.run([binary, "status"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return False
+    out = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
+    return proc.returncode == 0 and "not logged in" not in out and bool(out.strip())
 
 
 @dataclass(frozen=True)
@@ -33,7 +79,6 @@ class ExecutorSpec:
 
 
 class ExecutorCatalog:
-    """Extensible registry of executor class definitions."""
 
     def __init__(self, specs: tuple[ExecutorSpec, ...] = ()) -> None:
         self._order: list[str] = []
@@ -125,4 +170,36 @@ BUILTIN_EXECUTORS: tuple[ExecutorSpec, ...] = (
     ),
 )
 
+ACP_EXECUTORS: tuple[ExecutorSpec, ...] = (
+    ExecutorSpec(
+        id="gemini",
+        label="Gemini CLI",
+        short_label="Gemini",
+        magpie_agent="gemini",
+        cli_binary="gemini",
+        version_cmd="gemini --version",
+        npm_package="@google/gemini-cli",
+    ),
+    ExecutorSpec(
+        id="opencode",
+        label="OpenCode",
+        short_label="OpenCode",
+        magpie_agent="opencode",
+        cli_binary="opencode",
+        version_cmd="opencode --version",
+        npm_package="opencode-ai",
+    ),
+    ExecutorSpec(
+        id="goose",
+        label="Goose",
+        short_label="Goose",
+        magpie_agent="goose",
+        cli_binary="goose",
+        version_cmd="goose --version",
+    ),
+)
+
 DEFAULT_EXECUTORS = ExecutorCatalog(BUILTIN_EXECUTORS)
+ACP_CLASSES: tuple[str, ...] = tuple(spec.id for spec in ACP_EXECUTORS)
+ALL_EXECUTOR_SPECS: tuple[ExecutorSpec, ...] = BUILTIN_EXECUTORS + ACP_EXECUTORS
+ALL_EXECUTOR_IDS: tuple[str, ...] = tuple(spec.id for spec in ALL_EXECUTOR_SPECS)

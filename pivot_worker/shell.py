@@ -1,11 +1,8 @@
-"""Linux native console. Require filesystem isolation and block network and process control."""
 import ctypes as C
 import errno
 import os
 import sys
 from pathlib import Path
-
-
 def isolate(writable):
     lib = C.CDLL('libseccomp.so.2',use_errno=True)
     lib.seccomp_init.restype = C.c_void_p
@@ -27,7 +24,6 @@ def isolate(writable):
         if rc<0:
             raise OSError(C.get_errno(),'Landlock unavailable')
         return rc
-    # Landlock ABI 3 includes truncate. Never start a less restricted fallback.
     if os.uname().machine not in ('aarch64','x86_64') or call(444,0,0,1)<3:
         raise RuntimeError('Landlock ABI 3 required')
     rights = C.c_uint64((1<<15)-1)
@@ -48,8 +44,6 @@ def isolate(writable):
     allow('.',rights.value if writable else 12)
     call(446,rules,0)
     os.close(rules)
-
-
 if __name__=='__main__':
     import fcntl, termios
     if os.isatty(0):

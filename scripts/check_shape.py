@@ -96,6 +96,11 @@ ALLOWED_ENV_FILES = {
 }
 MAX_FILE_LINES = 400
 MAX_FUNC_LINES = 60
+VENDOR_HOSTS = set()
+
+GENERATED_FRONTEND_INPUTS = {
+    "frontend/src/styles/tailwind.orca.entry.css",
+}
 
 
 def _non_empty_lines(path: Path) -> int:
@@ -313,6 +318,7 @@ def check_frontend(violations: list[str]) -> None:
             continue
         rel = p.relative_to(ROOT).as_posix()
         txt = p.read_text(encoding="utf-8")
+        scan_txt = JS_COMMENT_RE.sub("", txt)
         all_ts_text.append(txt)
         lines = _non_empty_lines(p)
         if lines > 300 and p.name != "kernel.ts":
@@ -339,6 +345,11 @@ def check_frontend(violations: list[str]) -> None:
                 violations.append(f"F6: hardcoded 8421 port in {rel}")
         if re.search(r"\bpivot_(?:ai|loop|ledger|tools|app|worker|im)\b", txt):
             violations.append(f"F6: backend package ref in {rel}")
+        if rel not in VENDOR_HOSTS and re.search(r"(?:from\s+|import\s*)(?:[\"'][^\"']*(?:vendor/orca|@/)[^\"']*[\"'])", scan_txt):
+            violations.append(f"V1: new vendor/orca import in {rel}")
+        if rel not in {"frontend/src/features/shell/AppShell.tsx", "frontend/src/lib/transport.ts", "frontend/src/entities/conversation/conversationTransport.ts"} \
+                and re.search(r"\bnew\s+KernelTransport\s*\(", scan_txt):
+            violations.append(f"V2: rogue KernelTransport instantiation in {rel}")
         low = txt.lower()
         for bw in sorted(biz_words):
             if re.search(rf"\b{re.escape(bw)}\b", low):
@@ -360,7 +371,7 @@ def check_frontend(violations: list[str]) -> None:
     if entry.exists():
         seen: set[Path] = set()
         queue = [entry.resolve()]
-        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*)|@/(?:[^"']+))["']""")
+        rel_imp_re = re.compile(r"""(?:from\s+|import\s*\(|import\s+)["'](\.(?:[^"']*))["']""")
         css_imp_re = re.compile(r"""@import\s+(?:url\(\s*)?["'](\.[^"']+)["'](?:\s*\))?""")
         while queue:
             cur = queue.pop()
@@ -373,8 +384,7 @@ def check_frontend(violations: list[str]) -> None:
                     # Vite's only checked-in alias points at the Orca renderer
                     # root. Resolve it here so the dead-module audit follows
                     # the same graph as the production bundler.
-                    base = ((fe_src / "vendor/orca/src/renderer/src" / clean_spec[2:])
-                            if clean_spec.startswith("@/") else (cur.parent / clean_spec)).resolve()
+                    base = (cur.parent / clean_spec).resolve()
                     for cand in (base, base.with_suffix(".ts"), base.with_suffix(".tsx"), base.with_suffix(".css")):
                         if cand.is_file():
                             queue.append(cand)
@@ -393,6 +403,7 @@ def check_frontend(violations: list[str]) -> None:
             # runtime reachability problem.
             if (p.is_file() and p.suffix in {".ts", ".tsx", ".css"}
                     and not _is_vendor(p)
+                    and p.relative_to(ROOT).as_posix() not in GENERATED_FRONTEND_INPUTS
                     and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts"))
                     and p.resolve() not in seen):
                 violations.append(f"G7: unreachable frontend module {p.relative_to(ROOT).as_posix()}")

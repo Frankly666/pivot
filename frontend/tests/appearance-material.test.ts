@@ -49,7 +49,7 @@ describe('material preferences', () => {
     expect(data.size).toBe(2)
     system(false)
     expect(html.style.colorScheme).toBe('light')
-    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#fafafa')
+    expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#f3f3f5')
     app.setAppearanceMode('dark')
     expect(themeColor.setAttribute).toHaveBeenLastCalledWith('content', '#0a0a0a')
     system(false)

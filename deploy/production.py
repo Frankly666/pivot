@@ -417,10 +417,15 @@ def migrate(slot):
         current = schema_version(db)
     if current == TARGET_SCHEMA:
         return current
-    require(current == "0003", "unsupported_schema_upgrade")
-    expected_name, expected_sha = next(iter(ALLOWED_NEW_MIGRATIONS.items()))
-    migration_file = slot / "migrations/versions" / expected_name
-    require(migration_file.is_file() and digest(migration_file) == expected_sha, "migration_required")
+    require(current in ("0003", "0004"), "unsupported_schema_upgrade")
+    needed = (
+        ALLOWED_NEW_MIGRATIONS.items()
+        if current == "0003"
+        else ((name, sha) for name, sha in ALLOWED_NEW_MIGRATIONS.items() if name.startswith("0005_"))
+    )
+    for expected_name, expected_sha in needed:
+        migration_file = slot / "migrations/versions" / expected_name
+        require(migration_file.is_file() and digest(migration_file) == expected_sha, "migration_required")
     url = f"postgresql+psycopg://postgres:@/pivot2_dev?host={quote(str(PG), safe='/')}"
     script = (
         "import sys, psycopg\n"

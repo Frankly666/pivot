@@ -1,6 +1,7 @@
 import { statusFact, taskPresentation, type TaskPresentation } from './workerPresentation'
 import { type MessageDto } from '../../contracts/api'
 import { type ConsoleState } from '../../lib/store'
+import { extractAttachments } from '../../ui/attachmentPreview'
 import { orcaMessageTaskRef, type OrcaChatMessage, type OrcaToolCall, type OrcaTurnTiming, stamp, compareOrcaMessagesByTime, placeSplitRows, orcaThinking, orcaReasoning, attachmentTitles } from './orcaChatMessages'
 import { acceptedWorkerClaim, taskReferenceFact, type TaskReferenceFact } from './workActivityFacts'
 
@@ -49,6 +50,7 @@ export function orcaGlobalMessages(state: ConsoleState): readonly OrcaChatMessag
       text: message.text,
       delivery: message.status,
       attachmentTitles: attachmentTitles(message),
+      attachments: extractAttachments(message),
       timestamp: at,
       turnId: message.turn_id,
       state: message.status === 'done' || message.status === 'failed' || message.status === 'aborted'

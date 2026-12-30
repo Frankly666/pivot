@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, ScrollArea } from '@mantine/core'
+import { Button, MantineProvider, ScrollArea } from '@mantine/core'
+import '@mantine/core/styles/default-css-variables.css'
+import '@mantine/core/styles/UnstyledButton.css'
+import '@mantine/core/styles/Button.css'
+import '@mantine/core/styles/ScrollArea.css'
+import { pivotTheme } from '../../theme/pivotTheme'
 import { CheckCircle2, Eye, EyeOff, Laptop, Radio, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { KernelTransport } from '../../lib/transport'
 import type { ExecutorProfileDto } from '../../contracts/api'
@@ -260,25 +265,27 @@ export function AgentSetup({ activeClass, transport, profile, localReady, manage
         <span>{status.tracked && managedOnline ? '只读工作机已上线，已接入 Pivot。还未验证接单和模型调用，可在工作页发送一条只读测试。' : status.text}</span>
       </p>}
       {mode === 'remote' && remote ? (
-        <div className="worker-preview-block settings-exec-remote p2-agent-setup__preview" aria-label="远程配置说明预览">
-          <div className="worker-preview-block__head settings-exec-remote__head">
-            <span>远程配置说明</span>
-            <Button variant="default" size="xs" aria-label="再次复制远程接入说明" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
-              {flash === 'preview' ? '已复制' : '再次复制'}
-            </Button>
+        <MantineProvider theme={pivotTheme} env={import.meta.env.MODE === 'test' ? 'test' : undefined}>
+          <div className="worker-preview-block settings-exec-remote p2-agent-setup__preview" aria-label="远程配置说明预览">
+            <div className="worker-preview-block__head settings-exec-remote__head">
+              <span>远程配置说明</span>
+              <Button variant="default" size="xs" aria-label="再次复制远程接入说明" disabled={pending} data-copied={flash === 'preview' ? 'true' : undefined} onClick={() => void recopyRemote()}>
+                {flash === 'preview' ? '已复制' : '再次复制'}
+              </Button>
+            </div>
+            <p className="settings-exec-remote__meta worker-collection__cell--muted">
+              执行器 {classNames(remote.classes)}
+              {expiry ? ` · 接入码有效期至 ${expiry}（北京时间），仅一次` : ''}
+            </p>
+            <button type="button" className="p2-agent-setup__peek" aria-label={showPrompt ? '隐藏远程接入说明' : '查看远程接入说明'} aria-expanded={showPrompt} onClick={() => setShowPrompt(show => !show)}>
+              {showPrompt ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              {showPrompt ? '隐藏说明' : '查看说明（含接入码）'}
+            </button>
+            {showPrompt && <ScrollArea.Autosize mah={280} type="auto">
+              <pre className="worker-preview settings-exec-remote__preview" tabIndex={0} aria-label="远程配置说明全文">{remote.prompt}</pre>
+            </ScrollArea.Autosize>}
           </div>
-          <p className="settings-exec-remote__meta worker-collection__cell--muted">
-            执行器 {classNames(remote.classes)}
-            {expiry ? ` · 接入码有效期至 ${expiry}（北京时间），仅一次` : ''}
-          </p>
-          <button type="button" className="p2-agent-setup__peek" aria-label={showPrompt ? '隐藏远程接入说明' : '查看远程接入说明'} aria-expanded={showPrompt} onClick={() => setShowPrompt(show => !show)}>
-            {showPrompt ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-            {showPrompt ? '隐藏说明' : '查看说明（含接入码）'}
-          </button>
-          {showPrompt && <ScrollArea.Autosize mah={280} type="auto">
-            <pre className="worker-preview settings-exec-remote__preview" tabIndex={0} aria-label="远程配置说明全文">{remote.prompt}</pre>
-          </ScrollArea.Autosize>}
-        </div>
+        </MantineProvider>
       ) : null}
     </div>
   )

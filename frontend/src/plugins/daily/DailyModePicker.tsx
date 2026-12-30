@@ -1,30 +1,46 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
+import ListChecks from 'kubai-icons-react/line/icons/list-checks'
+import Sliders from 'kubai-icons-react/line/icons/sliders'
+import Terminal from 'kubai-icons-react/line/icons/terminal'
+import { Check, ChevronDown } from 'lucide-react'
+import { lineIcon } from '../../ui/KubaiIcon'
+import { Conversation } from '../../ui/RailIcons'
+import { ModeBadgeIcon } from '../../ui/ModeBadgeIcon'
 import type { DailyMode } from '../../contracts/daily'
+import { computeFloatingPosition, listenOutsideScrollDismiss } from '../../ui/floatingCollision'
+
+type ModeIcon = React.ComponentType<{ readonly size?: number; readonly strokeWidth?: number; readonly className?: string; readonly 'aria-hidden'?: boolean }>
 
 export interface DailyModeOption {
   readonly value: DailyMode
   readonly label: string
   readonly desc: string
-  readonly icon: typeof MessageCircle
+  readonly icon: ModeIcon
 }
 
 export const DAILY_MODE_OPTIONS: readonly DailyModeOption[] = [
-  { value: 'chat', label: '问答', desc: '仅纯对话，不读取或修改配置', icon: MessageCircle },
-  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: ListChecks },
-  { value: 'agent', label: 'Agent', desc: '检查配置，确认变更卡后生效', icon: SlidersHorizontal },
+  { value: 'codex', label: '工作执行', desc: '读写工作区文件、运行机器命令、办公与配置一站完成', icon: lineIcon(Terminal) },
+  { value: 'agent', label: '配置助手', desc: '检查配置，确认变更卡后生效', icon: lineIcon(Sliders) },
+  { value: 'plan', label: '规划', desc: '只读检查配置并给出方案', icon: lineIcon(ListChecks) },
+  { value: 'chat', label: '纯问答', desc: '仅纯对话，不运行命令或修改配置', icon: Conversation },
 ]
 
 export const DAILY_MODE_META: Record<DailyMode, { placeholder: string; hint: string; welcomeTitle: string; welcomeDesc: string }> = {
+  codex: {
+    placeholder: '输入办公需求、代码任务、机器命令或配置目标…',
+    hint: '工作执行模式 · 可直接读写工作区、运行机器命令、管理任务与配置',
+    welcomeTitle: '交给我来直接处理',
+    welcomeDesc: '支持读写工作区文件、在本机运行命令、处理办公与开发任务，也能一键诊断和配置 Pivot。',
+  },
   chat: {
     placeholder: '输入问题，或添加一份资料…',
     hint: '问答模式 · 仅用于对话，不会创建任务或修改配置',
     welcomeTitle: '想聊点什么？',
-    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入规划或 Agent 配置。',
+    welcomeDesc: '提问后会保存在历史对话中。可切换左下角模式进入工作执行或配置助手。',
   },
   plan: {
-    placeholder: '描述你想调整的配置，我先只读分析并给方案…',
+    placeholder: '描述想调整的配置，我先只读分析给方案…',
     hint: '规划模式 · 只读检查配置，不会生成变更卡或触发 Super Agent',
     welcomeTitle: '先做配置规划',
     welcomeDesc: '我会只读查看模型、执行器、节点与能力库状态，给出可执行方案。',
@@ -48,7 +64,7 @@ export function DailyModePicker({ value, onChange, disabled }: {
   const menuRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [activeValue, setActiveValue] = useState<DailyMode>(value)
-  const [placement, setPlacement] = useState<{ left: number; top: number; flip: boolean } | null>(null)
+  const [placement, setPlacement] = useState<{ left: number; top: number; maxHeight: number; flip: boolean; originX: string; originY: string } | null>(null)
   const current = DAILY_MODE_OPTIONS.find(item => item.value === value) ?? DAILY_MODE_OPTIONS[0]!
   const Icon = current.icon
   const activeIndex = DAILY_MODE_OPTIONS.findIndex(item => item.value === activeValue)
@@ -70,25 +86,49 @@ export function DailyModePicker({ value, onChange, disabled }: {
     const measure = () => {
       const rect = triggerRef.current?.getBoundingClientRect()
       if (!rect) return
-      const viewW = window.innerWidth
-      const viewH = window.innerHeight
-      const width = Math.min(256, viewW - 16)
-      const left = Math.max(8, Math.min(rect.left, viewW - width - 8))
-      const flip = viewH - rect.bottom < 190 && rect.top > viewH - rect.bottom
-      setPlacement({ left, top: flip ? rect.top - 6 : rect.bottom + 6, flip })
+      const cardRect = typeof triggerRef.current?.closest === 'function'
+        ? triggerRef.current.closest('.native-chat-composer-card')?.getBoundingClientRect()
+        : undefined
+      const anchor = cardRect
+        ? {
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            top: Math.min(rect.top, cardRect.top),
+            bottom: Math.max(rect.bottom, cardRect.bottom),
+            height: Math.max(rect.bottom, cardRect.bottom) - Math.min(rect.top, cardRect.top),
+          }
+        : rect
+      const placed = computeFloatingPosition({
+        trigger: anchor,
+        floating: { width: Math.min(284, window.innerWidth - 32), height: 268 },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        placement: 'bottom-start',
+        inset: 16,
+        gap: 8,
+      })
+      const flip = placed.placement.startsWith('top')
+      setPlacement({
+        left: placed.left,
+        top: flip ? anchor.top - 8 : placed.top,
+        maxHeight: placed.maxHeight,
+        flip,
+        originX: placed.originX,
+        originY: placed.originY,
+      })
     }
     const onPointer = (event: Event) => {
       const target = event.target as Node
       if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false)
     }
     measure()
+    const stopScroll = listenOutsideScrollDismiss(menuRef.current, () => setOpen(false), triggerRef.current)
     document.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
     return () => {
+      stopScroll()
       document.removeEventListener('pointerdown', onPointer, true)
       window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
     }
   }, [open])
 
@@ -137,19 +177,19 @@ export function DailyModePicker({ value, onChange, disabled }: {
   }
 
   const menu = open && placement ? (
-    <div ref={menuRef} id={menuId} className="daily-mode__menu" role="listbox" aria-label="对话模式"
+    <div ref={menuRef} id={menuId} className="daily-mode__menu" data-flip={placement.flip ? 'true' : undefined} role="listbox" aria-label="对话模式"
       aria-activedescendant={optionId(activeOption.value)} tabIndex={-1}
-      style={{ position: 'fixed', left: placement.left, top: placement.top, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
+      style={{ position: 'fixed', left: placement.left, top: placement.top, maxHeight: placement.maxHeight, transformOrigin: `${placement.originX} ${placement.originY}`, transform: placement.flip ? 'translateY(-100%)' : undefined }}>
       {DAILY_MODE_OPTIONS.map(item => {
         const ItemIcon = item.icon
         const selected = item.value === value
         return (
           <button key={item.value} id={optionId(item.value)} type="button" role="option" aria-selected={selected}
             aria-current={item.value === activeOption.value ? 'true' : undefined}
-            className={`daily-mode__option${selected ? ' is-selected' : ''}`}
+            className={`daily-mode__option${selected ? ' is-selected' : ''}`} data-kubai-trigger=""
             onMouseMove={() => setActiveValue(item.value)}
             onClick={() => chooseMode(item.value)}>
-            <ItemIcon size={15} aria-hidden className="daily-mode__option-icon" />
+            <ModeBadgeIcon icon={ItemIcon} size="md" active={selected} className="daily-mode__option-badge" />
             <span className="daily-mode__option-copy">
               <strong>{item.label}</strong>
               <small>{item.desc}</small>
@@ -163,13 +203,13 @@ export function DailyModePicker({ value, onChange, disabled }: {
 
   return (
     <div className="daily-mode" ref={rootRef} data-daily-mode={value} onKeyDown={handleKey}>
-      <button ref={triggerRef} type="button" className="daily-mode__trigger" disabled={disabled}
+      <button ref={triggerRef} type="button" className="daily-mode__trigger" data-kubai-trigger="" disabled={disabled}
         role="combobox" aria-label={`切换对话模式（当前：${current.label}）`} aria-haspopup="listbox"
         aria-expanded={open} aria-controls={menuId} aria-activedescendant={open ? optionId(activeOption.value) : undefined}
         onClick={() => { setActiveValue(value); setOpen(v => !v) }}>
-        <Icon size={14} aria-hidden />
+        <ModeBadgeIcon icon={Icon} size="sm" />
         <span>{current.label}</span>
-        <ChevronDown size={12} aria-hidden />
+        <ChevronDown size={12} strokeWidth={1.7} className="daily-mode__chevron" aria-hidden />
       </button>
       {menu && typeof document !== 'undefined' && document.body && import.meta.env.MODE !== 'test' ? createPortal(menu, document.body) : menu}
     </div>

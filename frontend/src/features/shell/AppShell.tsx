@@ -1,4 +1,5 @@
-import { isCloud } from '../../lib/cloud'
+import { isCloud, isRestrictedCloud } from '../../lib/cloud'
+import type { DailyMode } from '../../contracts/daily'
 import { requestUuid } from '../../lib/ids'
 import { tabState } from '../../lib/prefs'
 /* UX-TWO · 逐文件照抄出处（A 阶段 FILE-features__shell__AppShell.md）
@@ -11,54 +12,49 @@ import { tabState } from '../../lib/prefs'
  */
 /** Registry-driven AppShell: NEVER imports features/* (F2 enforced). */
 
-import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CardActionRequest, DecisionChoice, SettingsDto } from '../../contracts/api'
 import { executeCardAction, executeResultAction } from '../../lib/cardActionRunner'
 import { uid } from '../../lib/ids'
 import { countMissionBuckets } from '../../lib/missionCounts'
-import { applyTheme, loadTheme, paintTheme, type ThemeMode } from '../../lib/prefs'
-import { reconnectDelay } from '../../lib/reconnect'
-import { INITIAL_STATE, reduceConsoleState } from '../../lib/store'
+import { applyTheme } from '../../lib/prefs'
 import { submitWithReconciliation } from '../../lib/submissions'
 import { KernelTransport, TransportError } from '../../lib/transport'
 import { useScreens } from '../../registry/screens'
-import { syncExtensionStates } from '../../registry/extensions'
 import { WorkbenchModalHost } from '../../registry/workbench'
 import type { ConsoleDispatch, MissionViewControls } from '../../registry/types'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
-import { DesktopStatusBar, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
+import { DesktopStatusBar, onlineReadyAgents, onlineWorkerCount, workerHeartbeatCount } from './DesktopStatusBar'
+import { CraftToastHost } from '../../ui/CraftToast'
+import { requestGlobalDispatch } from '../../registry/globalDispatch'
 import { AppRail } from './MulticaChrome'
 import MainSurface, { type MainView } from './MainSurface'
-import { requestGlobalDispatch } from '../mission/globalDispatch'
 import { getConnectionLabel, getConnectionState, getShellViewMeta } from './shellModel'
+import { useDailyRailIndicator } from './useDailyRailIndicator'
+import { bindSharedTransport } from '../../entities/conversation/conversationTransport'
 
 import { useMobileViewport } from './useMobileViewport'
 import '../../styles/mobile-shell.css'
 
-const STREAM_LOST = '控制面连接已断开'
-const CONTROL_PLANE_DOWN = '控制面未连接'
+import { useAppShellConnection } from './useAppShellConnection'
 const ACTION_EXPIRED = '按钮已过期，请刷新'
 const ACTION_FAILED = '动作执行失败'
-
 export function AppShell({ transport: injectedTransport, initialGuideView }: { readonly initialGuideView?: 'board' | 'settings', readonly transport?: KernelTransport }) {
   useMobileViewport()
-  const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
-  const [state, act] = useReducer(reduceConsoleState, INITIAL_STATE)
-  // Failed reads leave the last good data in the store for the rest of the UI.
-  // The status bar must not present that cache as a fresh observation.
-  // Ignore periodic requests started before an explicit recheck or a new snapshot.
-  const workersRevision = useRef(0)
-  const [workersUnavailable, setWorkersUnavailable] = useState(false)
-  const [settingsUnavailable, setSettingsUnavailable] = useState(false)
   const screens = useScreens()
-  const [theme, setThemeState] = useState<ThemeMode>(() => loadTheme())
   const [activeScreenId, setActiveScreenId] = useState<string>(() => screens[0]?.id ?? 'console')
-  /* Main content is exactly one mutually exclusive page (board / SA-45 settings full
-   * page / SA-46 in-shell worker CollectionPage / User 20:18 Magpie native page).
-   * A single value makes the illegal "both open" combination unrepresentable instead of
-   * relying on every setter pairing its own clears. MainSurface renders the one page
-   * `mainView` names; this file keeps the state machine. */
-  const [mainView, setMainView] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
+  const [mainView, setMainViewState] = useState<MainView>(() => initialGuideView ?? (tabState.getItem('pivot.space') === 'daily' ? 'daily' : 'board'))
+  const dailyRail = useDailyRailIndicator(mainView === 'daily')
+  const transport = useMemo(() => injectedTransport ?? new KernelTransport(), [injectedTransport])
+  const { state, act, connect, sessionRef, aliveRef, workersRevision, setWorkersUnavailable,
+    setSettingsUnavailable, workersUnavailable, settingsUnavailable, theme, setThemeState } = useAppShellConnection({
+    transport, onRuntime: dailyRail.handleRuntime,
+  })
+  bindSharedTransport(transport)
+  const setMainView = useCallback((next: MainView | ((prev: MainView) => MainView)) => {
+    if (import.meta.env.MODE === 'test') { setMainViewState(next); return }
+    startTransition(() => setMainViewState(next))
+  }, [])
   useEffect(() => {
     if (mainView === 'daily' || mainView === 'board') tabState.setItem('pivot.space', mainView)
   }, [mainView])
@@ -72,9 +68,8 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const [notesText, setNotesText] = useState('')
   const [notesSeedText, setNotesSeedText] = useState('')
   const [notesSeedRevision, setNotesSeedRevision] = useState(0)
-  const [dailyConfigRequest, setDailyConfigRequest] = useState<{ threadId: string; seed: string; revision: number }>()
+  const [dailyConfigRequest, setDailyConfigRequest] = useState<{ threadId: string; seed: string; mode?: DailyMode; revision: number }>()
   const workbenchTriggerRef = useRef<HTMLButtonElement>(null)
-  // The real external trigger clicked to open the dialog (captured before opening).
   const workbenchReturnRef = useRef<HTMLElement | null>(null)
   const openWorkbenchTrigger = useCallback(() => {
     if (isCloud()) { setMainView('magpie'); return }
@@ -88,144 +83,6 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     target?.focus()
   }, [])
   const verifyWorkbench = useCallback(() => transport.fetchWorkbench(), [transport])
-  const closeStreamRef = useRef<(() => void) | null>(null)
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const retryAttemptRef = useRef(0)
-  const aliveRef = useRef(true)
-  const connection = useRef(0)
-  const sessionRef = useRef('user:primary')
-  const cursorRef = useRef(0)
-
-  const clearRetry = useCallback(() => {
-    if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current)
-    retryTimerRef.current = null
-  }, [])
-
-  // Every (re)connect re-snapshots first, then subscribes from the last seen cursor; a failed
-  // attempt or a dropped stream schedules the next one with backoff.
-  const connect = useCallback(async () => {
-    const generation = ++connection.current
-    clearRetry()
-    closeStreamRef.current?.()
-    closeStreamRef.current = null
-    try {
-      const [snap, settings] = await Promise.all([
-        transport.fetchSnapshot(), transport.fetchSettings().catch(() => undefined),
-      ])
-      void transport.fetchHostPlugins?.().then(res => syncExtensionStates(res.extensions ?? [])).catch(() => {})
-      if (!aliveRef.current || generation !== connection.current) return
-      sessionRef.current = snap.session_id
-      workersRevision.current++
-      setWorkersUnavailable(false)
-      setSettingsUnavailable(!settings)
-      act({
-        type: 'snapshot',
-        snapshot: {
-          sessionId: snap.session_id,
-          active_turn: snap.active_turn,
-          paused: snap.paused,
-          messages: snap.messages,
-          items: snap.tasks,
-          gates: snap.gates,
-          preferences: snap.preferences,
-          workers: snap.workers,
-          plugins: snap.plugins,
-        },
-        settings,
-      })
-      retryAttemptRef.current = 0
-      closeStreamRef.current = transport.openStream({
-        onCursor: (cursor) => { cursorRef.current = Math.max(cursorRef.current, cursor) },
-        onMessage: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'message', payload }) },
-        onWorkItem: (item) => { if (item.session_id === sessionRef.current) act({ type: 'sse', kind: 'task', payload: { task: item } }) },
-        onGate: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'gate', payload }) },
-        onTurn: (payload) => { if (payload.session_id === sessionRef.current) act({ type: 'sse', kind: 'turn', payload }) },
-        onRuntime: (payload) => act({ type: 'sse', kind: 'runtime', payload }),
-        onHeartbeat: () => act({ type: 'sse', kind: 'heartbeat', payload: {} }),
-        onDisconnect: (info) => {
-          if (info.reason === 'resync') {
-            act({ type: 'activity-resync' })
-            cursorRef.current = info.cursor
-            retryTimerRef.current = setTimeout(() => { void connect() }, 0)
-            return
-          }
-          cursorRef.current = Math.max(cursorRef.current, info.cursor)
-          act({ type: 'disconnect', error: STREAM_LOST })
-          const attempt = retryAttemptRef.current
-          retryAttemptRef.current = attempt + 1
-          retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(attempt))
-        },
-      }, cursorRef.current)
-    } catch (cause) {
-      if (!aliveRef.current || generation !== connection.current) return
-      const auth = cause instanceof TransportError && (cause.status === 401 || cause.status === 403)
-      act({ type: 'disconnect', error: auth ? (!/^HTTP \d+$/.test(cause.message) ? cause.message : isCloud() ? '登录已失效，请重新登录。' : '当前浏览器尚未登录本机工作台，请运行 ./pivot login 完成登录。') : CONTROL_PLANE_DOWN })
-      if (auth) return
-      retryTimerRef.current = setTimeout(() => { void connect() }, reconnectDelay(retryAttemptRef.current++))
-    }
-  }, [transport, clearRetry])
-
-  useEffect(() => {
-    paintTheme(theme)
-  }, [theme])
-
-  useEffect(() => {
-    aliveRef.current = true
-    // Browsers can keep an EventSource alive until its heartbeat times out.
-    // Suspend writes immediately and fetch a fresh snapshot on network recovery.
-    const suspend = () => {
-      connection.current++
-      clearRetry()
-      closeStreamRef.current?.()
-      closeStreamRef.current = null
-    }
-    const offline = () => {
-      suspend()
-      act({ type: 'disconnect', error: STREAM_LOST })
-    }
-    const online = () => { void connect() }
-    window.addEventListener('offline', offline)
-    window.addEventListener('online', online)
-    void connect()
-    return () => {
-      aliveRef.current = false
-      window.removeEventListener('offline', offline)
-      window.removeEventListener('online', online)
-      suspend()
-    }
-  }, [connect, clearRetry])
-
-  // Worker presence is not part of the six SSE topics. Refresh on lease changes
-  // and while the tab is visible, without replacing the transcript snapshot.
-  const running = state.items.some((task) => task.state === 'working')
-  useEffect(() => {
-    if (!state.connected) return
-    const controller = new AbortController()
-    let busy = false
-    const refresh = async () => {
-      if (busy || document.hidden) return
-      busy = true
-      const revision = workersRevision.current
-      try {
-        const workers = await transport.fetchWorkers(controller.signal)
-        if (!controller.signal.aborted && revision === workersRevision.current) {
-          setWorkersUnavailable(false)
-          act({ type: 'workers', workers })
-        }
-      } catch {
-        if (!controller.signal.aborted && revision === workersRevision.current) setWorkersUnavailable(true)
-      }
-      finally { busy = false }
-    }
-    if (running) void refresh()
-    const timer = window.setInterval(refresh, 30000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [transport, state.connected, running])
 
   const dispatch: ConsoleDispatch = useMemo(
     () => {
@@ -316,6 +173,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
   const workerNow = Date.now()
   const onlineWorkers = onlineWorkerCount(state.workers, workerNow, isCloud())
   const workerHeartbeat = workerHeartbeatCount(state.workers, workerNow)
+  const readyAgents = useMemo(() => onlineReadyAgents(state.workers, workerNow), [state.workers, Math.floor(workerNow / 30_000)])
   const connectionState = getConnectionState(state.connected, state.initialSnapshot === 'loading', !!state.activityResyncing)
   const viewMeta = getShellViewMeta(mainView)
   const sendNotesToComposer = useCallback((text: string) => {
@@ -339,9 +197,9 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     if (pane) setSettingsPane(pane)
     setMainView('settings')
   }, [])
-  const openDailyConfig = useCallback((seed?: string) => {
-    const prompt = seed?.trim() || '检查当前主脑模型、执行器档案、在线工作机节点和能力库状态，告诉我还缺什么并给出可确认的配置建议。'
-    setDailyConfigRequest(prev => ({ threadId: requestUuid(), seed: prompt, revision: (prev?.revision ?? 0) + 1 }))
+  const openDailyConfig = useCallback((seed?: string, mode: DailyMode = 'codex') => {
+    const prompt = seed?.trim() || '请帮我一键检查并配置当前环境：查看主脑模型、官方 Agent（Claude Code / Codex / Gemini 等）安装与启用状态、在线执行机与工作区，告诉我还缺什么并给出可直接确认或执行的配置方案。'
+    setDailyConfigRequest(prev => ({ threadId: requestUuid(), seed: prompt, mode, revision: (prev?.revision ?? 0) + 1 }))
     setMainView('daily')
   }, [])
   const openModelSettings = useCallback(() => {
@@ -366,11 +224,22 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
         event.preventDefault()
         setMainView('board')
         setSearchOpen((open) => (mainView === 'board' ? !open : true))
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
+        if (event.isComposing || document.querySelector('[data-mobile-open], [data-mission-session-gate-peek][aria-modal="true"]')) return
+        event.preventDefault()
+        setMainView('board')
+        if (chatOpen && mainView === 'board') {
+          setChatOpen(false)
+        } else {
+          requestGlobalDispatch()
+        }
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [mainView])
+  }, [mainView, chatOpen])
 
   const [registeredDetail, showDetail] = useState<string>()
   const mission: MissionViewControls = useMemo(() => ({
@@ -392,7 +261,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
     onSendNotesToComposer: sendNotesToComposer,
     onOpenWorkbench: openWorkbenchTrigger,
     onOpenSettingsPane: openSettingsPane,
-    onOpenDailyConfig: isCloud() ? undefined : openDailyConfig,
+    onOpenDailyConfig: isRestrictedCloud() ? undefined : openDailyConfig,
     dailyConfigRequest,
   }), [transport, registeredDetail, chatOpen, boardRequest, searchQuery, notesSeedText, notesSeedRevision, searchOpen, openSearch, closeSearch, notesOpen, notesText, sendNotesToComposer, openWorkbenchTrigger, openSettingsPane, openDailyConfig, dailyConfigRequest])
 
@@ -428,12 +297,20 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
        * no 收件箱 badge, no compose input (user 20:19). Search stays on ⌘K. */}
       <AppRail
         workspaceScreens={visibleScreens}
-        onSelectScreen={id => { showDetail(undefined); setMainView(`screen:${id}`) }}
+        onSelectScreen={id => {
+          if (import.meta.env.MODE === 'test') { showDetail(undefined); setMainView(`screen:${id}`); return }
+          startTransition(() => { showDetail(undefined); setMainViewState(`screen:${id}`) })
+        }}
         onOpenSettings={openSettings}
         onOpenMagpie={openMagpieNative}
         chatOpen={mainView === 'daily'}
+        chatIndicator={dailyRail.indicator}
         onSelectWork={() => { closeSurface(); if (mainView === 'board') { setChatOpen(false); setBoardRequest((n) => n + 1) } }}
-        onSelectChat={() => { setMainView('daily') }}
+        onSelectChat={() => {
+          if (dailyRail.indicator.latestThreadId) tabState.setItem('pivot.daily.current', dailyRail.indicator.latestThreadId)
+          dailyRail.clearUnread()
+          setMainView('daily')
+        }}
         mainView={mainView}
       />
       {/* Main content is MainSurface's job: SA-45 settings on `sa41-card sa41-card--settings`
@@ -441,6 +318,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
        * screen on `sa41-card`. `mainView` is never set to `worker` any more. */}
       <ScheduleTasks value={scheduleTasks}>
         <MainSurface
+          transport={transport}
           mainView={mainView}
           onVerifyWorkbench={verifyWorkbench}
           view={state}
@@ -451,6 +329,7 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
           onSettingsPaneChange={handleSettingsPaneChange}
           onClose={closeSurface}
           openWorkbench={openWorkbenchTrigger}
+          onOpenMagpie={openMagpieNative}
           runCardAction={runCardAction}
           mission={mission}
           shellChrome={shellChrome}
@@ -458,11 +337,13 @@ export function AppShell({ transport: injectedTransport, initialGuideView }: { r
             onlineWorkers={workersUnavailable ? undefined : onlineWorkers}
             workerTotal={workersUnavailable ? undefined : state.workers.length}
             workerHeartbeat={workersUnavailable ? undefined : workerHeartbeat}
+            readyAgents={workersUnavailable ? undefined : readyAgents}
             model={settingsUnavailable ? undefined : state.settings?.model}
             onOpenSettingsPane={mainView === 'settings' ? undefined : openSettingsPane} />}
         />
       </ScheduleTasks>
       {workbenchOpen ? <Suspense fallback={null}><WorkbenchModalHost view={state} dispatch={dispatch} theme={theme} onVerify={verifyWorkbench} onClose={closeWorkbench} onOpenModelSettings={openModelSettings} /></Suspense> : null}
+      <CraftToastHost />
     </div>
   )
 }

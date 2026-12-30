@@ -1,4 +1,3 @@
-"""Explicit owner opt-in to a single text-only handoff on the intranet edition."""
 from __future__ import annotations
 
 import io
@@ -36,8 +35,6 @@ def ready(ledger, model):
 
 
 def review_plan(runner, decision, message, owner, attempt):
-    # The model supplies two strings. No caller or model can select permissions,
-    # an executor, repository, equipment, context or a different plugin here.
     model, proof = runner._catalog.cloud_selection(runner._ledger)
     plugin = runner._plugins.get("research")
     if (not proof or model not in MODELS or not ready(runner._ledger, model)

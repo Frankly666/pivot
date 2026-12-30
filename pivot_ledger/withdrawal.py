@@ -1,4 +1,3 @@
-"""Fail closed when the user's complete instruction cannot name a unique target."""
 import re
 
 # Small affirmative grammar. Narrative, conditional and conflicting instructions

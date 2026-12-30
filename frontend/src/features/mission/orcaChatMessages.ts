@@ -1,5 +1,6 @@
 import { type MessageDto, type TaskEventDto, type WorkItemDto } from '../../contracts/api'
-import { formatNativeChatDuration } from '../../vendor/orca/src/shared/native-chat/transcript/turns/native-chat-duration'
+import { type ChatAttachmentItem } from '../../ui/attachmentPreview'
+import { formatNativeChatDuration } from '../../shared/orca/duration'
 
 /** Orca's conversation scope: `MessageSubmissionDto.task_ref` reaches the
  * kernel as a `MessageDto.blocks[].task_ref` (today `task_id` inside a
@@ -25,6 +26,7 @@ export interface OrcaChatMessage {
   readonly retryCount?: number
   readonly event?: TaskEventDto
   readonly attachmentTitles?: readonly string[]
+  readonly attachments?: readonly ChatAttachmentItem[]
   readonly id: string
   readonly role: 'user' | 'assistant' | 'reasoning' | 'tool'
   readonly text: string

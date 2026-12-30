@@ -6,6 +6,7 @@ export const registeredCatalog = z.array(z.object({
   name: z.string(), version: z.string(), summary: z.string(), when_to_use: z.string(),
   requires: z.array(z.string()), access: z.string(), executor: z.string(),
   outputs: z.array(z.string()), renderer: z.string(),
+  source: z.string().optional(), slug: z.string().optional(),
 }))
 
 /** Fail closed if a future importer returns permissions or fields that this

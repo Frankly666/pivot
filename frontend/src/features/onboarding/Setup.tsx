@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Download, ExternalLink, RefreshCw, Server, AudioLines, WifiOff } from 'lucide-react'
 import { hasNativeMagpie } from '../../lib/cloud'
-import { CLOUD_SETUP_BASE, KernelTransport, requestCloudSetup } from '../../lib/transport'
+import { CLOUD_SETUP_BASE, requestCloudSetup } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 import { directoryLabel, parseExecutorStatus, readExecutorStatus, readProbeFailure, readStatus } from '../settings/CloudSetup'
 import ExecutorAgentIcon from '../settings/ExecutorAgentIcon'
 import { EXECUTOR_CATALOG, GUIDES } from '../settings/executorCatalog'
+import { GroupedModelSelect } from '../settings/GroupedModelSelect'
 import { Command, Frame } from './Frame'
 
 const models = ['workbuddy/hy4std', 'workbuddy/hy4flash']
@@ -19,7 +21,7 @@ async function cloud<T>(path: Parameters<typeof requestCloudSetup>[0], data?: ob
 }
 
 export async function inspect(refresh = false) {
-  if (refresh) await new KernelTransport().fetchSettings(true)
+  if (refresh) await getSharedTransport().fetchSettings(true)
   const [model, raw, setup] = await Promise.all([readStatus(), readExecutorStatus(),
     cloud<{ port: number, ready: boolean, existing: boolean, example: string }>('setup')])
   const nodes = parseExecutorStatus(raw)
@@ -102,11 +104,15 @@ export function Setup({ step, initial, go, pause }: {
         <p>此实例未开启网页内嵌。在部署服务器的浏览器打开本机管理页，用官方方式登录。请勿把管理密钥发给任何人。</p>
         <code>http://127.0.0.1:{facts.port + 3}/</code></details>}
       {!!model.models.length && <div className="pv-form">
-        <label>默认模型<select value={choice} disabled={busy} onChange={e => { choose(e.target.value); warn('') }}>
-          <option value="" disabled>请选择模型</option>
-          {[...new Set([...models.filter(m => model.models.includes(m)), ...model.models])].map(m =>
-            <option key={m} value={m}>{m}{m === models[0] ? ' · 推荐' : ''}</option>)}
-        </select></label>
+        <div className="pv-field"><span>默认模型</span><GroupedModelSelect
+          role="super-agent"
+          ariaLabel="默认模型"
+          value={choice}
+          disabled={busy}
+          placeholder="请选择模型"
+          models={[...new Set([...models.filter(m => model.models.includes(m)), ...model.models])]}
+          onChange={next => { choose(next); warn('') }}
+        /></div>
         {tested ? <p className="pv-ok"><Check size={16} aria-hidden="true" />已验证并保存 · {model.selected}</p>
           : <small className="pv-help">收到有效回复后会保存选择。测试会使用少量额度。</small>}
         {choice && !models.includes(choice) && <p className="pv-help">这条线路可用于问答。示例任务需要 WorkBuddy 的 hy4std 或 hy4flash。</p>}

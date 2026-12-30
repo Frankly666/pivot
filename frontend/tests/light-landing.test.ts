@@ -76,7 +76,14 @@ describe('quiet topbar with header entries; counts live in the header filter pop
     expect(stageHtml).not.toContain('aria-label="搜索任务"')
     expect(stageHtml).not.toContain('placeholder="搜索任务…"')
     expect(stageHtml).not.toContain('⌘K')
-    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    const chrome = [
+      '../src/features/shell/MulticaChrome.tsx',
+      '../src/features/shell/MulticaChromeRail.tsx',
+      '../src/features/shell/MulticaChromeWorkPanel.tsx',
+      '../src/features/shell/MulticaChromeWorkOptions.tsx',
+      '../src/features/shell/MulticaChromePageHeader.tsx',
+      '../src/features/shell/multicaChromeTypes.ts',
+    ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
     for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(chrome).toContain(label)
     expect(chrome).toContain('data-mc="filter-popover"')
     expect(chrome).toContain('data-mc="work-options"')
@@ -322,7 +329,14 @@ describe('§A / §B structural assertions', () => {
     const palette = readFileSync(new URL('../src/features/search/SearchCommand.tsx', import.meta.url), 'utf8')
     expect(palette).toContain("buildMissionProjection(items, 'all', query)")
     expect(palette).toContain('data-mc="command-palette"')
-    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    const chrome = [
+      '../src/features/shell/MulticaChrome.tsx',
+      '../src/features/shell/MulticaChromeRail.tsx',
+      '../src/features/shell/MulticaChromeWorkPanel.tsx',
+      '../src/features/shell/MulticaChromeWorkOptions.tsx',
+      '../src/features/shell/MulticaChromePageHeader.tsx',
+      '../src/features/shell/multicaChromeTypes.ts',
+    ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
     expect(chrome).toContain('data-mc="work-options"')
     const card = readFileSync(new URL('../src/features/mission/MissionCard.tsx', import.meta.url), 'utf8')
     expect(card).toContain('<SummaryMarkdown text={summary} className="card__line" />')

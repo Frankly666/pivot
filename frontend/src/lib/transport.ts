@@ -1,18 +1,23 @@
-import { isCloud, isIntranetHttp } from './cloud'
+import { isCloud, isIntranetHttp, isRestrictedCloud } from './cloud'
 import { visit } from 'jsonc-parser'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { CapabilityView, CapabilityWrite, Kind, Tier } from '../contracts/capabilities'
+import type {
+  MarketplaceInstallReq, MarketplaceInstallResult, MarketplaceKind, MarketplacePublishReq, MarketplacePublishResult,
+  MarketplaceSnapshot, MarketplaceSource, MarketplaceUnpublishResult, MarketplaceUpdatePolicy, McpLiveServer,
+} from '../contracts/marketplace'
 import type { PluginCatalogDto } from '../contracts/api'
 import type { ToolboxDraft, ToolboxSource } from '../contracts/toolbox'
 import type { ImportedWorkflow } from '../contracts/workflow'
 import { requestUuid, uid } from './ids'
+import type { AutoConfigureResultDto, OrchestrationRoutingDto } from '../contracts/orchestration'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
+import type { WorkerTemplateDeleteResult, WorkerTemplateDto, WorkerTemplatePatch, WorkerTemplateWrite } from '../contracts/workerTemplates'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
 import { TurnStatusState } from './turnStatus'
 import type { ScheduleAction, ScheduleDraft, SchedulePlan, ScheduleRun } from '../contracts/schedules'
-import type { MachineOperationRequest, MachineOperationResult } from '../contracts/machineOperations'
 
 declare const __PIVOT_API_BASE__: string | undefined
 
@@ -76,7 +81,7 @@ export interface TaskActionResultDto {
 
 import type { FeedbackItem, FeedbackSubmission } from '../contracts/feedback'
 import type { DraftRequest } from './capabilityDraft'
-import type { Thread, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
+import type { Thread, ThreadMetaPatch, Question, AgentProbe, ConfigProposalBlock, DailyLiveStatus } from '../contracts/daily'
 
 export interface NavigationOrder {
   revision: number
@@ -412,12 +417,25 @@ export class KernelTransport {
     return res.blob()
   }
 
-  probeAgents(signal?: AbortSignal) {
-    return this.req<Record<string,AgentProbe>>('/user/executor-detection', { signal })
+  probeAgents(signal?: AbortSignal, includeAcp = false) {
+    return this.req<Record<string,AgentProbe>>('/user/executor-detection' + (includeAcp ? '?include_acp=true' : ''), { signal })
   }
 
   threads(signal?: AbortSignal) {
     return this.req<Thread[]>('/user/daily', { signal })
+  }
+
+  updateDailyThread(id: string, patch: ThreadMetaPatch) {
+    return this.req<Thread>('/user/daily/' + encodeURIComponent(id), {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    })
+  }
+
+  deleteDailyThread(id: string) {
+    return this.req<{ id: string; deleted: boolean }>('/user/daily/' + encodeURIComponent(id), {
+      method: 'DELETE',
+    })
   }
 
   conversation(id: string, signal?: AbortSignal) {
@@ -425,7 +443,7 @@ export class KernelTransport {
   }
 
   ask(id: string, body: Question) {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       const { mode: _ignored, model: _model, ...cloudBody } = body
       return this.req<MessageDto>('/user/cloud/daily/send', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
@@ -438,11 +456,11 @@ export class KernelTransport {
   }
 
   applyDailyProposal(id: string, proposalId: string) {
-    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST' })
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST', body: '{}' })
   }
 
   dismissDailyProposal(id: string, proposalId: string) {
-    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST' })
+    return this.req<ConfigProposalBlock>('/user/daily/' + encodeURIComponent(id) + '/proposals/' + encodeURIComponent(proposalId) + '/dismiss', { method: 'POST', body: '{}' })
   }
 
   reconcileDailyProposal(id: string, proposalId: string, outcome: 'confirmed_applied' | 'confirmed_not_applied', note = '') {
@@ -453,13 +471,13 @@ export class KernelTransport {
   }
 
   stopDaily(id: string, turn: string) {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       return this.req('/user/cloud/daily/stop', {
         method: 'POST', mode: 'same-origin', redirect: 'error', headers: { 'X-Pivot-Intent': 'cloud' },
         body: JSON.stringify({ thread: id, turn_id: turn }),
       })
     }
-    return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST' })
+    return this.req('/user/daily/' + encodeURIComponent(id) + '/stop?turn_id=' + encodeURIComponent(turn), { method: 'POST', body: '{}' })
   }
 
   followDaily(
@@ -604,7 +622,7 @@ export class KernelTransport {
   }
 
   uploadAttachment(file: Blob, name: string, signal?: AbortSignal, thread?: string): Promise<AttachmentDto> {
-    if (thread && isCloud()) {
+    if (thread && isRestrictedCloud()) {
       return this.req<AttachmentDto>('/user/cloud/daily/attachments', {
         method: 'POST', body: file, signal, mode: 'same-origin', redirect: 'error',
         headers: {
@@ -616,8 +634,9 @@ export class KernelTransport {
     return this.req(thread ? '/user/daily/' + encodeURIComponent(thread) + '/attachments' : '/user/attachments', { method: 'POST', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-Attachment-Name': encodeURIComponent(name) } })
   }
 
-  attachmentPreview(handle: string): string {
-    return `${this.base}/user/attachments/${encodeURIComponent(handle)}`
+  attachmentPreview(handle: string, dailyThreadId?: string): string {
+    const query = dailyThreadId ? `?thread=${encodeURIComponent(dailyThreadId)}` : ''
+    return `${this.base}/user/attachments/${encodeURIComponent(handle)}${query}`
   }
 
   /** Sole href resolver: backend-root-relative `/api/v1/...` paths are rebased onto this.base; absolute URLs pass through. */
@@ -688,17 +707,6 @@ export class KernelTransport {
       method: 'POST',
       ...(actionId.startsWith('followup:dig-deeper:') ? { mode: 'same-origin', redirect: 'error' } as const : {}),
       body: JSON.stringify({ command_id: commandId, ...(text ? { text } : {}) }),
-    })
-  }
-
-  /** Controlled machine-operation contract. The server decides capability,
-   * authorization and execution details. There is deliberately no shell
-   * fallback when this endpoint is unavailable. */
-  runMachineOperation(request: MachineOperationRequest): Promise<MachineOperationResult> {
-    return this.req<MachineOperationResult>('/user/operations', {
-      method: 'POST',
-      headers: { 'X-Command-Id': request.request_id },
-      body: JSON.stringify(request),
     })
   }
 
@@ -894,7 +902,7 @@ export class KernelTransport {
   }
 
   async capabilities(catalog = false, signal?: AbortSignal): Promise<CapabilityView[]> {
-    if (isCloud()) {
+    if (isRestrictedCloud()) {
       const snapshot = await this.cloudCapabilities(signal)
       return (catalog ? snapshot.catalog : snapshot.workspace).map(cloudView)
     }
@@ -902,9 +910,42 @@ export class KernelTransport {
   }
 
   writeCapability(kind: Kind, slug: string, change: CapabilityWrite) {
-    if (isCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
     return this.req(`/user/capabilities/${kind}/${encodeURIComponent(slug)}`, {
       method: change.method, headers: { 'X-Command-Id': uid('cmd') }, body: JSON.stringify(change.body),
+    })
+  }
+
+  workerTemplates(enabledOnly = false, signal?: AbortSignal): Promise<WorkerTemplateDto[]> {
+    const query = enabledOnly ? '?enabled_only=true' : ''
+    return this.req<WorkerTemplateDto[]>(`/user/worker-templates${query}`, { signal })
+  }
+
+  saveWorkerTemplate(slug: string, body: WorkerTemplateWrite): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持修改 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'PUT', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify(body),
+    })
+  }
+
+  patchWorkerTemplate(slug: string, body: WorkerTemplatePatch): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持修改 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'PATCH', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify(body),
+    })
+  }
+
+  resetWorkerTemplate(slug: string): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持重置 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}/reset`, {
+      method: 'POST', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify({}),
+    })
+  }
+
+  deleteWorkerTemplate(slug: string): Promise<WorkerTemplateDeleteResult> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持删除 Worker 模板。'))
+    return this.req<WorkerTemplateDeleteResult>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'DELETE', headers: { 'X-Command-Id': requestUuid() },
     })
   }
 
@@ -943,12 +984,15 @@ export class KernelTransport {
   }
 
   toggleWorker(id: string, paused: boolean): Promise<unknown> {
-    return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })
+    return this.req(`/user/workers/${id}/${paused ? 'pause' : 'resume'}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
   }
 
   /** 工具类档案（不是机器清单）；PUT 需要 X-Command-Id 做幂等。 */
-  fetchExecutorProfiles(): Promise<ExecutorProfilesDto> {
-    return this.req<ExecutorProfilesDto>('/user/executor-profiles')
+  fetchExecutorProfiles(includeAcp = false): Promise<ExecutorProfilesDto> {
+    return this.req<ExecutorProfilesDto>(includeAcp ? '/user/executor-profiles?include_acp=1' : '/user/executor-profiles')
   }
 
   putExecutorProfile(executorClass: string, profile: ExecutorProfileRequest, commandId: string): Promise<ExecutorProfileDto> {
@@ -956,6 +1000,24 @@ export class KernelTransport {
       method: 'PUT',
       headers: { 'X-Command-Id': commandId },
       body: JSON.stringify(profile),
+    })
+  }
+
+  autoConfigureExecutors(body?: { include_worktree?: boolean; prefer_flash_main?: boolean }): Promise<AutoConfigureResultDto> {
+    return this.req<AutoConfigureResultDto>('/user/executors/auto-configure', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    })
+  }
+
+  fetchExecutorRouting(): Promise<OrchestrationRoutingDto> {
+    return this.req<OrchestrationRoutingDto>('/user/executors/routing')
+  }
+
+  putExecutorRouting(body: { default_executor: string | null; priority?: readonly string[] }): Promise<OrchestrationRoutingDto> {
+    return this.req<OrchestrationRoutingDto>('/user/executors/routing', {
+      method: 'PUT',
+      body: JSON.stringify(body),
     })
   }
 
@@ -978,6 +1040,56 @@ export class KernelTransport {
       method: 'POST',
       body: JSON.stringify({ classes: [...classes], note }),
     })
+  }
+
+  listJoinCodes(): Promise<readonly { code_id: string; created_at: string; expires_at: string; remaining: number; note: string; classes: string[] }[]> {
+    return this.req('/user/join-codes')
+  }
+
+  fetchMarketplace(forceRefresh = false, signal?: AbortSignal): Promise<MarketplaceSnapshot> {
+    return this.req<MarketplaceSnapshot>(`/user/marketplace${forceRefresh ? '?force_refresh=true' : ''}`, { signal, cache: 'no-store' })
+  }
+
+  installMarketplaceItem(req: MarketplaceInstallReq): Promise<MarketplaceInstallResult> {
+    return this.req<MarketplaceInstallResult>('/user/marketplace/install', { method: 'POST', body: JSON.stringify(req) })
+  }
+
+  addMarketplaceSource(req: { name: string; kind: 'http' | 'local_dir'; location: string; publish_token?: string }): Promise<MarketplaceSource> {
+    return this.req('/user/marketplace/sources', { method: 'POST', body: JSON.stringify(req), redirect: 'error' })
+  }
+
+  setMarketplaceSourceToken(sourceId: string, publish_token: string): Promise<{ id: string; can_publish: boolean }> {
+    return this.req(`/user/marketplace/sources/${encodeURIComponent(sourceId)}/token`, {
+      method: 'PUT', body: JSON.stringify({ publish_token }), redirect: 'error',
+    })
+  }
+
+  publishToMarketplace(req: MarketplacePublishReq): Promise<MarketplacePublishResult> {
+    return this.req('/user/marketplace/publish', { method: 'POST', body: JSON.stringify(req), redirect: 'error' })
+  }
+
+  unpublishFromMarketplace(sourceId: string, kind: MarketplaceKind, slug: string): Promise<MarketplaceUnpublishResult> {
+    return this.req(`/user/marketplace/published/${encodeURIComponent(sourceId)}/${kind}/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  }
+
+  removeMarketplaceSource(sourceId: string): Promise<{ id: string; deleted: boolean }> {
+    return this.req<{ id: string; deleted: boolean }>(`/user/marketplace/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
+  }
+
+  removeMarketplacePlugin(slug: string): Promise<{ slug: string; deleted: boolean }> {
+    return this.req<{ slug: string; deleted: boolean }>(`/user/marketplace/plugins/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  }
+
+  setMarketplacePolicy(update_policy: MarketplaceUpdatePolicy): Promise<{ update_policy: MarketplaceUpdatePolicy }> {
+    return this.req<{ update_policy: MarketplaceUpdatePolicy }>('/user/marketplace/policy', { method: 'PUT', body: JSON.stringify({ update_policy }) })
+  }
+
+  fetchLiveMcpTools(forceRefresh = false, signal?: AbortSignal): Promise<readonly McpLiveServer[]> {
+    return this.req('/user/mcp/tools' + (forceRefresh ? '?force_refresh=true' : ''), { signal, cache: 'no-store' })
+  }
+
+  revokeJoinCode(codeId: string): Promise<{ code_id: string; revoked: boolean }> {
+    return this.req(`/user/join-codes/${encodeURIComponent(codeId)}`, { method: 'DELETE' })
   }
 
   /**

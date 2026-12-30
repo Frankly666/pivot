@@ -1,4 +1,5 @@
 import type { TaskDetailDto, WorkItemDto } from '../../contracts/api'
+import { sameActiveJob } from '../../lib/taskLedgerFields'
 
 export type TaskReferenceFact = 'task-created' | 'task-linked'
 export type WorkActivityFact = 'worker-claimed' | 'receipt-received' | 'artifact-registered'
@@ -32,8 +33,7 @@ export function workActivityFacts(
       latest.id !== item.id || latest.session_id !== session || latest.iteration !== item.iteration ||
       latest.updated_at !== item.updated_at || latest.state !== item.state ||
       !observed || observed.job_id !== job.job_id || observed.attempts !== job.attempts ||
-      observed.fencing_token !== job.fencing_token || observed.worker_id !== job.worker_id ||
-      observed.job_state !== job.job_state) return facts
+      !sameActiveJob(job, observed)) return facts
 
   const seen = new Set<string>()
   const mapped = new Set<WorkActivityFact>()

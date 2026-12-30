@@ -1116,3 +1116,29 @@ async def test_cloud_daily_integrity_recovery_rechecks_owner_and_has_single_side
                 S.Message.session_id == sid)) == 1
             assert db.scalar(select(func.count()).select_from(S.Idempotency).where(
                 S.Idempotency.key == f"{sid}:{cid}")) == 1
+
+
+def test_daily_completion_publishes_runtime_daily_turn(database, tmp_path):
+    async def stream(system, messages, tools):
+        yield StreamEvent(kind="text_delta", text="完成")
+        yield StreamEvent(kind="message_end")
+
+    cfg = _settings(database, tmp_path)
+    thread_id = str(uuid.uuid4())
+    path = f"/api/v1/user/daily/{thread_id}"
+    with TestClient(create_app(cfg, stream_fn=stream)) as client:
+        bus = client.app.state.bus
+        cursor = bus.cursor
+        accepted = client.post(path, json={"client_message_id": str(uuid.uuid4()), "text": "ping"})
+        assert accepted.status_code == 200
+        turn_id = accepted.json()["turn_id"]
+        for _ in range(150):
+            rows = client.get(path).json()
+            if len(rows) >= 2 and rows[0]["status"] == "done":
+                break
+            time.sleep(0.02)
+        events = bus.after(cursor, channel="web", session_id="user:primary")
+        daily_events = [e.data["daily_turn"] for e in events if e.event == "runtime" and "daily_turn" in e.data]
+        assert any(d["phase"] == "start" and d["turn_id"] == turn_id and d["thread_id"] == thread_id for d in daily_events)
+        assert any(d["phase"] == "end" and d["turn_id"] == turn_id and d["thread_id"] == thread_id and d["status"] == "done" for d in daily_events)
+

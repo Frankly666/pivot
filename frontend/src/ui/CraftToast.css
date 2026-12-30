@@ -1,0 +1,419 @@
+/* Episode 016 · Status Toast (3s), Action Undo Toast (5s ring countdown),
+ * and Notification Stack (drops 56px at 560ms, 12px peek, hover expand). */
+.craft-toasts {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  z-index: 260;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translate3d(-50%, 0, 0);
+  pointer-events: none;
+}
+@media (min-width: 768px) {
+  body[data-global-stage-open] .craft-toasts {
+    top: auto;
+    bottom: 42px;
+    left: 72px;
+    right: auto;
+    transform: none;
+    align-items: flex-start;
+    max-width: min(252px, calc(100vw - 96px));
+  }
+}
+
+.craft-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  max-width: min(420px, calc(100vw - 28px));
+  padding: 7px 14px 7px 12px;
+  border: 1px solid var(--p2-dock-rim, var(--p2-border));
+  border-radius: 999px;
+  corner-shape: superellipse(1.25);
+  background: var(--p2-dock-bg, var(--p2-surface));
+  color: var(--p2-ink);
+  font: 500 13px/1.35 var(--p2-font, var(--font-sans));
+  box-shadow: var(--p2-dock-specular, none), var(--p2-popup-shadow);
+  animation: craft-toast-in 500ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.craft-toast__progress {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--p2-tonal, var(--p2-subtle));
+}
+.craft-toast__progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--p2-ink);
+  transform-origin: left center;
+  transition: transform 220ms linear;
+}
+.craft-toast[data-revealed='false'] { visibility: hidden; }
+.craft-toast__stage { flex: none; color: var(--p2-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.craft-toast__glyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--p2-tonal, var(--p2-subtle));
+  color: var(--p2-ink);
+}
+
+.craft-toast[data-tone='ok'] .craft-toast__glyph {
+  color: var(--p2-ok);
+}
+
+.craft-toast[data-tone='danger'] .craft-toast__glyph {
+  color: var(--p2-danger);
+}
+
+.craft-toast__check {
+  animation: craft-micro-check 260ms var(--p2-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.craft-toast__text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.craft-toast__undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-left: 4px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-tonal, var(--p2-subtle));
+  color: var(--p2-ink);
+  font: 520 12px/1 var(--p2-font, var(--font-sans));
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 110ms var(--p2-ease-strong-out, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.craft-toast__undo:hover {
+  background: var(--p2-tonal-hover, var(--p2-hover));
+}
+
+.craft-toast__undo:active {
+  transform: translate3d(0, 1px, 0) scale(0.97);
+}
+
+.craft-toast__ring {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p2-ink) 16%, transparent);
+}
+.craft-toast__ring-half {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  overflow: hidden;
+}
+.craft-toast__ring-half--right { left: 50%; }
+.craft-toast__ring-half--left { left: 0; }
+.craft-toast__ring-arc {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transform: rotate(45deg);
+}
+.craft-toast__ring-arc--right {
+  left: -100%;
+  border-top-color: var(--p2-ink);
+  border-right-color: var(--p2-ink);
+  animation: craft-ring-right var(--ring-dur, 5000ms) linear forwards;
+}
+.craft-toast__ring-arc--left {
+  left: 0;
+  border-bottom-color: var(--p2-ink);
+  border-left-color: var(--p2-ink);
+  animation: craft-ring-left var(--ring-dur, 5000ms) linear forwards;
+}
+
+/* Notification stack positioned cleanly below topbar on desktop; retreats automatically on modals/stage/search */
+.craft-notifs {
+  position: fixed;
+  top: 66px;
+  bottom: auto;
+  right: 18px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(304px, calc(100vw - 28px));
+  pointer-events: none;
+  transition: opacity 160ms var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.craft-notifs[data-expanded='true'] {
+  pointer-events: auto;
+}
+/* Auto-retreat notifications whenever any modal, centered stage, search overlay, or dialog is active */
+body:is([data-modal-open], [data-gate-open], [data-global-stage-open]) .craft-notifs {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.craft-notifs__clear {
+  pointer-events: auto;
+  height: 26px;
+  margin-top: 2px;
+  padding: 0 10px;
+  border: 1px solid var(--p2-border);
+  border-radius: 999px;
+  background: var(--p2-surface);
+  color: var(--p2-muted);
+  font: 500 11.5px/1 var(--p2-font, var(--font-sans));
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.craft-notifs__clear:hover {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+
+.craft-notifs__stack {
+  position: relative;
+  width: 100%;
+  pointer-events: auto;
+}
+
+.craft-notif {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: auto;
+  transform: translate3d(0, var(--notif-y, 0px), 0) scale(var(--notif-scale, 1));
+  transform-origin: center top;
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease;
+}
+
+.craft-notif[data-stacked='true'] {
+  pointer-events: none;
+}
+
+.craft-notif__card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--p2-dock-rim, var(--p2-border));
+  border-radius: 14px;
+  corner-shape: superellipse(1.25);
+  background: var(--p2-dock-bg, var(--p2-surface));
+  color: var(--p2-ink);
+  box-shadow: var(--p2-dock-specular, none), var(--p2-popup-shadow);
+  animation: craft-notif-drop 560ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: filter 220ms ease, border-color 220ms ease;
+}
+
+.craft-notif[data-stacked='true'] .craft-notif__card {
+  background: var(--p2-surface);
+  border-color: color-mix(in srgb, var(--p2-ink) 10%, var(--p2-border));
+  filter: brightness(0.94);
+}
+
+:root.dark .craft-notif[data-stacked='true'] .craft-notif__card {
+  filter: brightness(0.82);
+}
+
+.craft-notif[data-stacked='true'] .craft-notif__card > * {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.craft-notif:not([data-stacked='true']) .craft-notif__card > * {
+  opacity: 1;
+  transition: opacity 180ms ease 60ms;
+}
+
+.craft-notif__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--p2-tonal, var(--p2-subtle));
+  color: var(--p2-ink);
+}
+
+.craft-notif__copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.craft-notif__copy strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.craft-notif__copy p {
+  margin: 2px 0 0;
+  color: var(--p2-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.craft-notif__close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--p2-muted);
+  cursor: pointer;
+}
+
+.craft-notif__close:hover {
+  background: var(--p2-hover);
+  color: var(--p2-ink);
+}
+
+@keyframes craft-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.96);
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes craft-notif-drop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -56px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes craft-ring-right {
+  0% { transform: rotate(45deg); }
+  50%, 100% { transform: rotate(225deg); }
+}
+
+@keyframes craft-ring-left {
+  0%, 50% { transform: rotate(45deg); }
+  100% { transform: rotate(225deg); }
+}
+
+@keyframes craft-micro-check {
+  0% { opacity: 0; transform: scale(0.72); }
+  70% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes craft-spin-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.craft-spin-turn { animation: craft-spin-turn 640ms cubic-bezier(0.32, 0.72, 0, 1); }
+
+@keyframes craft-notif-drop-mobile {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (max-width: 767px) {
+  .craft-toasts {
+    top: auto;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  .craft-toast__undo {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 14px 0 10px;
+  }
+  .craft-notifs {
+    display: none;
+  }
+  .craft-notif__card {
+    align-items: center;
+    padding: 8px 10px 8px 12px;
+    border-radius: 12px;
+    animation: craft-notif-drop-mobile 190ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .craft-notif__copy p {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .craft-notif__close {
+    width: 44px;
+    height: 44px;
+  }
+  /* Never allow ambient notifications to cover mobile full-screen Task Drawer or Gate Modal headers */
+  body:is([data-gate-open], [data-task-drawer-open], [data-global-stage-open], [data-peek-open]) .craft-notifs {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .craft-toast,
+  .craft-toast__check,
+  .craft-toast__ring-arc,
+  .craft-notif,
+  .craft-notif__card,
+  .craft-spin-turn {
+    animation: none;
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] :is(.craft-toast, .craft-toast__check, .craft-toast__ring-arc, .craft-notif, .craft-notif__card) {
+  animation: none;
+  transition: none;
+}
+:root[data-reduced-motion='true'] .craft-spin-turn { animation: none; }

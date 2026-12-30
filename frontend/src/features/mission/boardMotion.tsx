@@ -2,7 +2,7 @@
  * --dur-fast: 120ms, --dur-med: 180ms, --dur-slow: 240ms; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
  * Motion runs JS transforms, so it cannot read CSS vars; mirror them as seconds here and nowhere else.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { getMotionPreference, subscribeAppearance } from '../../lib/appearance'
 import { AnimatePresence, animate, motion, useMotionValue, type AnimationPlaybackControls, type Transition } from 'motion/react'
 
@@ -34,10 +34,10 @@ export const columnLayoutTransition = {
   layout: { duration: DROP_SETTLE_DURATION, ease: UI_EASE_OUT },
 } as const satisfies Transition
 
-/** Smooth damped glide for non-dragged sibling columns making room during a drag. */
+/** Smooth decelerating glide for non-dragged sibling columns making room during a drag. */
 export const columnSiblingTransition = {
-  x: { type: 'spring', stiffness: 460, damping: 38, mass: 0.85 },
-  y: { type: 'spring', stiffness: 460, damping: 38, mass: 0.85 },
+  x: { duration: 0.22, ease: UI_EASE_OUT },
+  y: { duration: 0.22, ease: UI_EASE_OUT },
   scale: { duration: 0.16, ease: UI_EASE_OUT },
   layout: { duration: DROP_SETTLE_DURATION, ease: UI_EASE_OUT },
 } as const satisfies Transition
@@ -59,9 +59,9 @@ function stopMotionAxis(controls: ColumnMotionControls, axis: keyof ColumnMotion
 }
 
 /** Drives live drag offset, sibling springs, and zero-replay drop settle from one MotionValue engine. */
-export function BoardColumnMotion({
-  id, className, dragActive, dragging, settling, shift, vertical, reduce,
-  settleToken, settleRef, children,
+export const BoardColumnMotion = memo(function BoardColumnMotion({
+  id, className, dragActive, dragging, settling, shift, dragDistance = 0, dragDirection = 0, vertical, reduce,
+  settleToken, settleRef, soloEmptyTodo, children,
 }: {
   readonly id: string
   readonly className: string
@@ -69,10 +69,13 @@ export function BoardColumnMotion({
   readonly dragging: boolean
   readonly settling: boolean
   readonly shift: number
+  readonly dragDistance?: number
+  readonly dragDirection?: number
   readonly vertical: boolean
   readonly reduce: boolean
   readonly settleToken: number
   readonly settleRef: RefObject<ColumnSettleSnapshot | null>
+  readonly soloEmptyTodo?: boolean
   readonly children: ReactNode
 }) {
   const nodeRef = useRef<HTMLDivElement>(null)
@@ -108,8 +111,19 @@ export function BoardColumnMotion({
 
     if (dragActive) {
       stopMotionAxis(controls, primaryKey)
-      if (dragging) primary.set(shift)
-      else controls[primaryKey] = animate(primary, shift, columnSiblingTransition[primaryKey])
+      if (dragging) {
+        primary.set(shift)
+      } else {
+        // Episode 005 · Wave-attenuated dynamic avoidance around drop slot:
+        // nudge = 10px * 0.7^n, stagger delay = 24ms * n (both horizontal & vertical).
+        const layer = Math.max(0, dragDistance - 1)
+        const waveNudge = dragDirection !== 0 && dragDistance > 0 ? dragDirection * 10 * Math.pow(0.7, layer) : 0
+        const waveDelay = dragDistance > 0 ? layer * 0.024 : 0
+        controls[primaryKey] = animate(primary, shift + waveNudge, {
+          ...columnSiblingTransition[primaryKey],
+          delay: waveDelay,
+        })
+      }
       return
     }
 
@@ -126,7 +140,7 @@ export function BoardColumnMotion({
     } else {
       primary.set(0)
     }
-  }, [dragActive, dragging, id, reduce, scale, settleRef, settleToken, shift, vertical, x, y])
+  }, [dragActive, dragDirection, dragDistance, dragging, id, reduce, scale, settleRef, settleToken, shift, vertical, x, y])
 
   useEffect(() => () => {
     stopMotionAxis(controlsRef.current, 'x')
@@ -139,12 +153,13 @@ export function BoardColumnMotion({
       ref={nodeRef}
       className={className}
       data-mission-column-id={id}
+      data-solo-empty-todo={soloEmptyTodo ? 'true' : undefined}
       style={{ x, y, scale, ...(dragging || settling ? { zIndex: 12 } : {}) }}
     >
       {children}
     </motion.div>
   )
-}
+})
 /** Enter + exit of the in-card confirmation sheet. */
 export const sheetTransition: Transition = { duration: MOTION_DUR.med, ease: MOTION_EASE }
 /** Presence variants for the in-task dialogue motion (M1–M4). All values use the seconds

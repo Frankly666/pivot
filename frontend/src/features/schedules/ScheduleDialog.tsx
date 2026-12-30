@@ -2,14 +2,17 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type F
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ArrowRight, Check, Clock3, Loader2, X } from 'lucide-react'
 import type { ScheduleDraft, SchedulePlan } from '../../contracts/schedules'
-import { KernelTransport, TransportError } from '../../lib/transport'
+import { TransportError } from '../../lib/transport'
+import { useSharedTransport } from '../../entities/conversation/conversationTransport'
 import { keepDialogFocus } from '../../ui/keepDialogFocus'
+import { CraftSelect } from '../../ui/CraftSelect'
 import { isPlainEnterSubmit } from '../mission/keyboardIntent'
 import { PageNotice } from '../../plugins/shared/PluginPage'
 import { dayNames, editor, requestId, ruleLabel, scheduleError, toDraft, watches, when, type Editor } from './schedule'
 import { ScheduleTasks } from '../../ui/ScheduleTasks'
 import { refreshScheduleUnread } from './useSchedulesUnread'
 import { seedEditor } from './scheduleText'
+import { useBodyFlag } from '../../ui/surfaceState'
 import './schedules.css'
 
 type Props = {
@@ -28,9 +31,10 @@ const zones = (Intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai']).concat
 type Stage = { draft: ScheduleDraft; runs: string[]; token: string; retained: boolean }
 
 export default function ScheduleDialog({ plan, seed, onClose }: Props) {
+  useBodyFlag('modalOpen', true)
   const items = useContext(ScheduleTasks)
   const repos = [...new Set(items.flatMap(i => i.repo ? [i.repo] : []))].sort()
-  const [api] = useState(() => new KernelTransport())
+  const api = useSharedTransport()
   const [form, update] = useState(() => seed ? seedEditor(seed) : editor(plan?.draft))
   const [review, setReview] = useState<Stage>()
   const [saved, setSaved] = useState<SchedulePlan>()
@@ -170,25 +174,42 @@ export default function ScheduleDialog({ plan, seed, onClose }: Props) {
               e.currentTarget.form?.requestSubmit()
             }} /></label>
             : <>
-              <label>巡检范围<select value={scope?.value ?? ''} required onChange={e => edit({ scope: e.target.value })}>
-                <option value="">选择工作区、项目或任务卡</option>
-                {scopeOptions.map(o => <option key={o.value} value={o.value}>{o.title}</option>)}
-              </select></label>
+              <div className="sc-field"><span>巡检范围</span><CraftSelect
+                required
+                ariaLabel="巡检范围"
+                placeholder="选择工作区、项目或任务卡"
+                value={scope?.value ?? ''}
+                options={scopeOptions.map(o => ({ value: o.value, label: o.title }))}
+                onChange={next => edit({ scope: next })}
+              /></div>
               {!scope && form.scope && <p role="alert">当前列表中没有匹配项「{form.scope.slice(5)}」，请重新选择范围。</p>}
-              <label>关注变化<select value={form.watch} required onChange={e => edit({ watch: e.target.value as Editor['watch'] })}>
-                <option value="">请选择</option>
-                {Object.entries(watches).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select></label>
+              <div className="sc-field"><span>关注变化</span><CraftSelect
+                required
+                ariaLabel="关注变化"
+                placeholder="请选择"
+                value={form.watch}
+                options={Object.entries(watches).map(([key, label]) => ({ value: key, label }))}
+                onChange={next => edit({ watch: next as Editor['watch'] })}
+              /></div>
               <p>只读取已有任务状态，不会派发新任务。首次建立基线，之后有变化才提醒。</p>
             </>}
           <div className="sc-pair">
-            <label>频率<select required value={frequency} onChange={e => {
-              const type = e.target.value as Editor['type']
-              edit({ type, at: (type === 'once' || frequency === 'once') ? '' : form.at })
-            }}>
-              <option value="">请选择</option>{form.kind === 'reminder' && <option value="once">仅一次</option>}<option value="interval">每隔一段时间</option>
-              <option value="daily">每天</option><option value="weekly">每周</option>
-            </select></label>
+            <div className="sc-field"><span>频率</span><CraftSelect
+              required
+              ariaLabel="频率"
+              placeholder="请选择"
+              value={frequency}
+              options={[
+                ...(form.kind === 'reminder' ? [{ value: 'once', label: '仅一次' }] : []),
+                { value: 'interval', label: '每隔一段时间' },
+                { value: 'daily', label: '每天' },
+                { value: 'weekly', label: '每周' },
+              ]}
+              onChange={next => {
+                const type = next as Editor['type']
+                edit({ type, at: (type === 'once' || frequency === 'once') ? '' : form.at })
+              }}
+            /></div>
             {frequency === 'interval' ? <label>间隔（分钟）<input required type="number" step={1} min={15} max={43200} {...field('minutes')} /></label>
               : frequency && <label>运行时间<input required type={frequency === 'once' ? 'datetime-local' : 'time'} {...field('at')} /></label>}
           </div>

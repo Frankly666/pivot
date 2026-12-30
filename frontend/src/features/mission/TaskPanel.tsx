@@ -1,13 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AlertTriangle, GitBranch, SquareTerminal, X } from 'lucide-react'
 import type { GateDto, TaskEventDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../../contracts/api'
 import type { KernelTransport } from '../../lib/transport'
 import { TransportError } from '../../lib/transport'
-import { isCloud } from '../../lib/cloud'
+import { isRestrictedCloud } from '../../lib/cloud'
 import { canOpenWorkspace, workerKey } from './terminalTarget'
 import type { DetailState } from './EventEvidence'
 import { TaskFlow } from './TaskFlow'
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
+import { animatePillStretch } from '../../ui/glidingPill'
 import './taskPanel.css'
 
 const Terminal = lazy(async () => ({ default: (await import('./TakeoverPanel')).TakeoverPanel }))
@@ -37,10 +38,14 @@ interface Props {
 
 /** Keyed by task at the host. Switching views preserves the draft, approval and terminal session. */
 export function TaskPanel({ gates = [], item, detailState, paused, events, workers, transport, connected, onClose, brief, notice, gitPreview, chatOverlay, chatBlocked = false, sidePane = null, onSidePane, children }: Props) {
-  const tabs = isCloud() ? allTabs.slice(0, 1) : allTabs
+  const tabs = isRestrictedCloud() ? allTabs.slice(0, 1) : allTabs
   const tab = sidePane ?? 'chat'
   const header = useRef<HTMLDivElement>(null)
   const tabBar = useRef<HTMLDivElement>(null)
+  const tabPillRef = useRef<HTMLSpanElement>(null)
+  const [tabPill, setTabPill] = useState<{ x: number; w: number; active: boolean; instant: boolean }>({ x: 0, w: 0, active: false, instant: true })
+  const prevTabActive = useRef(false)
+  const prevTabBox = useRef<{ x: number; w: number } | null>(null)
   const [flowOpened, showFlow] = useState(false)
   const [walkers, setWalkers] = useState<readonly WalkerDto[]>([])
   const [target, setTarget] = useState<{ key?: string } | null>(null)
@@ -54,7 +59,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
   )?.id ?? ''
   const version = `${item.iteration}:${item.state}:${item.active_job?.job_id}:${item.active_job?.worker_id}:${item.active_job?.job_state}:${lastJobEvent}`
   useEffect(() => {
-    if (!connected || isCloud()) return
+    if (!connected || isRestrictedCloud()) return
     const controller = new AbortController()
     let latest = 0
     const refresh = () => {
@@ -86,6 +91,38 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     window.addEventListener('focus', refresh)
     return () => { controller.abort(); window.removeEventListener('focus', refresh) }
   }, [transport, item.id, version, connected, attempt])
+  useLayoutEffect(() => {
+    const group = tabBar.current
+    if (!group) return
+    const activeTab = tab === 'flow' || tab === 'terminal' ? tab : null
+    const measure = (instant: boolean) => {
+      if (!activeTab) {
+        prevTabActive.current = false
+        prevTabBox.current = null
+        setTabPill(prev => prev.active ? { ...prev, active: false } : prev)
+        return
+      }
+      const btn = group.querySelector<HTMLButtonElement>('#tab-' + activeTab)
+      if (!btn) return
+      const x = btn.offsetLeft
+      const w = btn.offsetWidth
+      if (w <= 0) return
+      const wasActive = prevTabActive.current
+      const prev = prevTabBox.current
+      prevTabActive.current = true
+      prevTabBox.current = { x, w }
+      const snap = instant || !wasActive
+      if (!snap && prev && Math.abs(prev.x - x) > 2) {
+        animatePillStretch(tabPillRef.current, { x: prev.x, y: 0, w: prev.w, h: btn.offsetHeight }, { x, y: 0, w, h: btn.offsetHeight }, true)
+      }
+      setTabPill(p => p.x === x && p.w === w && p.active && p.instant === snap ? p : { x, w, active: true, instant: snap })
+    }
+    measure(false)
+    if (typeof ResizeObserver === 'undefined' || !activeTab) return
+    const ro = new ResizeObserver(() => measure(true))
+    ro.observe(group)
+    return () => { ro.disconnect() }
+  }, [tab, tabs.length])
   function select(id: Tab) {
     if (id !== tab) {
       const details = header.current?.querySelector<HTMLDetailsElement>('.pivot-brief')
@@ -111,7 +148,21 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
     <div ref={header} className="task-header" data-has-brief={brief ? '' : undefined}>
       {brief}
       <div className="task-tabs">
-        <div ref={tabBar} className="task-tabs__group" role="group" aria-label="任务视图">
+        <div
+          ref={tabBar}
+          className="task-tabs__group"
+          role="group"
+          aria-label="任务视图"
+          data-has-indicator={tabPill.w > 0 ? 'true' : undefined}
+        >
+          <span
+            ref={tabPillRef}
+            className="task-tabs__indicator"
+            aria-hidden="true"
+            data-active={tabPill.active ? 'true' : undefined}
+            data-instant={tabPill.instant ? 'true' : undefined}
+            style={{ '--tab-x': `${tabPill.x}px`, '--tab-w': `${tabPill.w}px` } as CSSProperties}
+          />
           {tabs.map(([id, label, Icon], index) => <button key={id} type="button" id={'tab-' + id}
             className="task-tab"
             data-task-view="" data-selected={tab === id}
@@ -145,7 +196,7 @@ export function TaskPanel({ gates = [], item, detailState, paused, events, worke
       <span className="task-nodes-warning__text">{failed}</span>
       <button type="button" onClick={() => { focusTab(tab); retry(n => n + 1) }}>重试</button>
     </div>}
-    <section className="task-view" id="panel-chat" aria-label="任务对话" data-chat-blocked={chatBlocked || undefined}>
+    <section className="task-view" id="panel-chat" aria-label="任务对话" data-chat-blocked={chatBlocked || undefined} data-gate-paused={chatOverlay && !chatBlocked ? 'true' : undefined}>
       <div className="task-chat-frame" inert={chatBlocked || undefined}>{children}</div>
       {chatOverlay}
     </section>

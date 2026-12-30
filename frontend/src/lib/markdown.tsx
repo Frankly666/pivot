@@ -13,7 +13,8 @@
  * Inline: **bold**, `code`, [label](url). Card summaries use `renderInline` only.
  */
 
-import type { ReactNode } from 'react'
+import { tokenizeCode } from './codeHighlight'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CopyButton } from '../features/mission/CopyButton'
 
 /** Neutral BEM hooks for the enhanced Markdown chrome (no vendor class names). */
@@ -193,7 +194,7 @@ function renderBlock(block: Block, key: number): ReactNode {
           <span className="md-code__lang">{block.lang || '纯文本'}</span>
           <CopyButton className="md-code__copy" text={text} label="复制代码" copiedLabel="已复制代码" />
         </div>
-        <pre className="md-code__pre"><code className="md-code__text">{text}</code></pre>
+        <CodeScroll text={text} lang={block.lang} />
       </div>
     )
   }
@@ -210,18 +211,19 @@ function renderBlock(block: Block, key: number): ReactNode {
     )
   }
   if (block.kind === 'table') {
+    const table = (
+      <table className="md-table">
+        <thead><tr>{block.head.map((cell, at) => <th key={at}>{renderInline(cell)}</th>)}</tr></thead>
+        <tbody>
+          {block.rows.map((row, at) => (
+            <tr key={at}>{block.head.map((_, column) => <td key={column}>{renderInline(row[column] ?? '')}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    )
     return (
       <div key={key} className="md-table-wrap">
-        <div className={`${MD_TABLE_SCROLL_CLASS} md-table-scroll`} role="region" aria-label="可横向滚动的表格" tabIndex={0}>
-          <table className="md-table">
-            <thead><tr>{block.head.map((cell, at) => <th key={at}>{renderInline(cell)}</th>)}</tr></thead>
-            <tbody>
-              {block.rows.map((row, at) => (
-                <tr key={at}>{block.head.map((_, column) => <td key={column}>{renderInline(row[column] ?? '')}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TableScroll>{table}</TableScroll>
         <div className="md-table-wrap__foot">
           <CopyButton className="md-table-wrap__copy" text={tableToMarkdown(block.head, block.rows)} label="复制表格" copiedLabel="已复制表格" title="复制为 Markdown" />
         </div>
@@ -238,6 +240,63 @@ function renderBlock(block: Block, key: number): ReactNode {
       ))}
     </p>
   )
+}
+
+function CodeScroll({ text, lang }: { readonly text: string; readonly lang?: string }) {
+  const ref = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const sync = () => {
+      const max = Math.max(0, node.scrollWidth - node.clientWidth)
+      node.dataset.scrollLeft = node.scrollLeft > 1 ? 'true' : 'false'
+      node.dataset.scrollRight = node.scrollLeft < max - 1 ? 'true' : 'false'
+    }
+    sync()
+    node.addEventListener('scroll', sync, { passive: true })
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    resize?.observe(node)
+    return () => {
+      node.removeEventListener('scroll', sync)
+      resize?.disconnect()
+    }
+  }, [text])
+  const tokens = tokenizeCode(text, lang)
+  return (
+    <pre ref={ref} className="md-code__pre">
+      <code className="md-code__text">
+        {tokens.map((tok, i) =>
+          tok.kind === 'plain' ? tok.text : <span key={i} data-md-tok={tok.kind}>{tok.text}</span>
+        )}
+      </code>
+    </pre>
+  )
+}
+
+function TableScroll({ children }: { readonly children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const sync = () => {
+      const max = Math.max(0, node.scrollWidth - node.clientWidth)
+      node.dataset.scrollLeft = node.scrollLeft > 1 ? 'true' : 'false'
+      node.dataset.scrollRight = node.scrollLeft < max - 1 ? 'true' : 'false'
+    }
+    sync()
+    const raf = requestAnimationFrame(sync)
+    void document.fonts?.ready?.then(sync)
+    node.addEventListener('scroll', sync, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    ro?.observe(node)
+    if (node.firstElementChild) ro?.observe(node.firstElementChild)
+    return () => {
+      cancelAnimationFrame(raf)
+      node.removeEventListener('scroll', sync)
+      ro?.disconnect()
+    }
+  }, [])
+  return <div ref={ref} className={`${MD_TABLE_SCROLL_CLASS} md-table-scroll`} role="region" aria-label="可横向滚动的表格" tabIndex={0}>{children}</div>
 }
 
 /** Block-level rendering for the latest result and the inline report body. */

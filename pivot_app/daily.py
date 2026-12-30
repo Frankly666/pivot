@@ -1,7 +1,6 @@
-"""Use the provider directly. Never parse router decisions or expose a tool."""
 import time
-from pivot_app.message_input import load_message_content
-from pivot_app.model_text import complete_text
+from pivot_app.attachments import load_message_content
+from pivot_app.compression import complete_text
 from pivot_ledger.memory import memory, recent_history, excerpt, summary_context
 from pivot_ledger.turn_commit import TurnCommit
 
@@ -13,6 +12,9 @@ async def answer(runner, message, stream, owner, attempt):
     if not getattr(runner, "_cloud", False):
         from pivot_app.daily_config import answer_config, daily_mode_of
         mode = daily_mode_of(message)
+        if mode == "codex":
+            from pivot_app.daily_codex import answer_codex
+            return await answer_codex(runner, message, stream, owner, attempt)
         if mode in ("plan", "agent"):
             return await answer_config(runner, message, stream, owner, attempt, mode)
     with runner._ledger.readonly() as db:

@@ -1,5 +1,3 @@
-"""Resolve same-card messages separately from creation and source handoff."""
-
 from pivot_app.decision import Answer, Dispatch
 from pivot_ledger import schema as S
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
@@ -22,13 +20,11 @@ RULES = """
 """
 
 
+
 def check_plan(decision, text):
-    """Reject incomplete splits before writing any of their effects."""
     rows = decision.dispatches if isinstance(decision, Answer) else []
     if len(rows) < 2:
         return None
-    # Only reject exact duplicates inside one plan. Distinct roles, inputs,
-    # dependencies and requests may intentionally share a goal.
     seen = set()
     for row in rows:
         key = (row.plugin, row.title.strip(), row.goal.strip(), row.continue_task,
@@ -36,27 +32,24 @@ def check_plan(decision, text):
         if key in seen:
             return '同一计划出现完全重复的派单。请移除重复项并校正依赖。若确需两份，请明确各自的用途。'
         seen.add(key)
-    req = manifest(text, '')
-    combined = '\n'.join(d.title + ' ' + d.goal for d in rows)
-    if req['documents'] and values(text) - values('\n'.join(d.goal for d in rows)):
-        return '派单漏掉原始数据，请核对每项原文再输出完整计划。'
-    if req['subjects'] and any(s not in combined for s in req['subjects']):
-        return '应逐项明确原请求中的交付范围，不能遗漏。'
-    final = rows[-1]
-    sources = {s for s in (final.after_task, *final.after_tasks) if s}
-    if req['merged'] and req['documents'] and sources != {f'@{n}' for n in range(1, len(rows))}:
-        return '汇总缺少对全部分项的依赖。请保留用户要求分别派发的任务，为汇总项补齐来源。'
-    return None
+    req, goals = manifest(text, ''), '\n'.join(d.goal for d in rows)
+    checks = ((req['documents'] and values(text) - values(goals), '派单漏掉原始数据，请核对每项原文再输出完整计划。'),
+              (req['subjects'] and any(x not in '\n'.join(f'{d.title} {d.goal}' for d in rows) for x in req['subjects']),
+               '应逐项明确原请求中的交付范围，不能遗漏。'))
+    for bad, msg in checks:
+        if bad:
+            return msg
+    sources = {x for x in (rows[-1].after_task, *rows[-1].after_tasks) if x}
+    return ('汇总缺少对全部分项的依赖。请保留用户要求分别派发的任务，为汇总项补齐来源。'
+            if req['merged'] and req['documents'] and sources != {f'@{n}' for n in range(1, len(rows))} else None)
 
 
 def same_card(turn, owner, attempt, decision, ledger, message, target):
-    """Return a scoped plan, or None for normal dispatch / explicit legacy work."""
     rows = decision.dispatches if isinstance(decision, Answer) else [decision] if isinstance(decision, Dispatch) else []
     follow = [d for d in rows if d.continue_task]
     if not follow or not ledger or not message:
         return None
-    d = follow[0]
-    tid = d.continue_task
+    d, tid = follow[0], follow[0].continue_task
     if len(rows) != 1 or (target and target != tid) or d.after_task or d.after_tasks or d.references:
         raise ValueError('续办必须单独指定同一张卡，不能混合新派单或增加来源')
     with ledger.readonly() as db:
@@ -66,24 +59,20 @@ def same_card(turn, owner, attempt, decision, ledger, message, target):
         if target and not row.dispatch_spec:
             return None
         plan = TurnCommit(turn, owner, attempt, '', tool_calls=[dict(kind='dispatch', continue_task=tid)])
-        if row.state == 'cancelled':
-            plan.reply = f'任务 {tid} 已取消，未恢复或重新派发。'
-        elif not row.dispatch_spec:
-            plan.reply = f'已定位旧任务 {tid}，请在原卡查看状态或明确续作。未重新派发。'
-        elif row.plugin != d.plugin:
-            plan.reply = f'任务 {tid} 的工作流不同，未更换权限或执行，请在原卡确认。'
-        else:
+        plan.reply = { 'cancelled': f'任务 {tid} 已取消，未恢复或重新派发。' }.get(row.state,
+            f'已定位旧任务 {tid}，请在原卡查看状态或明确续作。未重新派发。' if not row.dispatch_spec else
+            f'任务 {tid} 的工作流不同，未更换权限或执行，请在原卡确认。' if row.plugin != d.plugin else
+            f'已把最新要求转交给原任务 {tid}，等待本卡处理。')
+        if row.dispatch_spec and row.plugin == d.plugin:
             plan.effects = [TurnEffect('forward', key=tid, value=message.text)]
-            plan.reply = f'已把最新要求转交给原任务 {tid}，等待本卡处理。'
         return plan
 
 
 def lookup_reply(ledger, decision, message, target):
-    session = message.session_id
     from pivot_tools.lookup import lookup_payload
-    tid = decision.task_id or target
+    session, tid = message.session_id, decision.task_id or target
     if target and tid != target:
-        raise ValueError("本次查询与引用的任务不一致")
+        raise ValueError('本次查询与引用的任务不一致')
     if decision.operation:
         verb = '暂停' if decision.operation == 'pause' else '取消'
         with ledger.readonly() as db:
@@ -91,13 +80,12 @@ def lookup_reply(ledger, decision, message, target):
             if not row or row.session_id != session:
                 return f'未定位到可用任务，未执行{verb}。请指定原任务。'
         return f'已定位 {tid}。未执行{verb}，请在任务卡查看可用操作并确认。'
-    payload = lookup_payload(ledger, task_id=tid, query=decision.query,
-                             queries=decision.queries, session_id=session)
+    payload = lookup_payload(ledger, task_id=tid, query=decision.query, queries=decision.queries, session_id=session)
     from pivot_ledger.presentation import fields_only, status_fields
-    row = payload["details"].get("task")
-    if row and fields_only(message.text, row["id"]):
-        return status_fields(row["state"], row["phase"])
-    content = str(payload["content"])
+    row = payload['details'].get('task')
+    if row and fields_only(message.text, row['id']):
+        return status_fields(row['state'], row['phase'])
+    content = str(payload['content'])
     if target or payload['is_error'] or not getattr(message, 'created_at', None):
         return content
     from pivot_ledger.history import conversation_matches
@@ -112,10 +100,7 @@ def original_task(ledger, message, target, dispatches):
     with ledger.readonly() as db:
         row = db.get(S.Task, target)
         if not row or row.session_id != message.session_id:
-            raise ValueError("task reference is not accessible")
-        for dispatch in dispatches:
-            if dispatch.continue_task and (
-                row.state not in {"done", "waiting", "failed"} or row.plugin != dispatch.plugin
-            ):
-                raise ValueError("目标任务当前不可按该插件续作；请查看原任务状态与门禁。")
-        return {"coordinated": bool(row.dispatch_spec), "access": row.access, "plugin": row.plugin}
+            raise ValueError('task reference is not accessible')
+        if any(d.continue_task and (row.state not in {'done', 'waiting', 'failed'} or row.plugin != d.plugin) for d in dispatches):
+            raise ValueError('目标任务当前不可按该插件续作；请查看原任务状态与门禁。')
+        return {'coordinated': bool(row.dispatch_spec), 'access': row.access, 'plugin': row.plugin}

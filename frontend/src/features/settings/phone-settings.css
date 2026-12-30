@@ -6,7 +6,7 @@
   [data-mc='settings'].settings-page, .appearance-options {
     --ds-foreground: var(--p2-ink, var(--mc-foreground));
     --ds-muted-foreground: var(--p2-muted, var(--mc-muted-foreground));
-    --ds-page-canvas: var(--p2-bg, var(--mc-page-canvas));
+    --ds-page-canvas: var(--p2-tray, var(--p2-bg, var(--mc-page-canvas)));
     --ds-surface: var(--p2-surface, var(--mc-surface));
     --ds-surface-foreground: var(--ds-foreground);
     --ds-muted: var(--p2-subtle, var(--mc-muted));
@@ -57,22 +57,56 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 44px;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
     max-height: 65%;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 7px 8px;
+    padding: 10px 14px 6px;
     background: var(--ds-page-canvas);
     border: none;
-    border-bottom: 1px solid var(--ds-surface-border);
+    border-bottom: 0;
   }
   [data-mc='settings'] .settings-page__nav-head { height: 44px; padding: 0; }
-  [data-mc='settings'] .settings-back { gap: 5px; padding: 0 9px; color: var(--ds-foreground); white-space: nowrap; }
+  [data-mc='settings'] .settings-back {
+    gap: 4px;
+    padding: 0 14px;
+    border: 1px solid var(--p2-dock-rim, var(--ds-border));
+    border-radius: 999px;
+    background: var(--p2-dock-bg, var(--ds-surface));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-orb-shadow, none);
+    color: var(--ds-foreground);
+    font-size: 13px;
+    white-space: nowrap;
+    transition: background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+      transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  [data-mc='settings'] .settings-back:active { transform: scale(0.96); }
   [data-mc='settings'] .settings-page__mobile-nav { display: block; padding: 0; min-width: 0; }
-  [data-mc='settings'] .settings-page__mobile-select { width: 100%; min-width: 0; padding: 0 7px; font-weight: 500; }
-  [data-mc='settings'] .phone-settings-search { display: grid; place-items: center; border-radius: 7px; }
+  [data-mc='settings'] .settings-page__mobile-select {
+    width: 100%;
+    min-width: 0;
+  }
+  [data-mc='settings'] .settings-page__mobile-select .csel-trigger {
+    padding: 0 14px;
+    border-radius: 999px;
+    border-color: var(--p2-dock-rim, var(--ds-border));
+    background-color: var(--p2-dock-bg, var(--ds-surface));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-orb-shadow, none);
+    font-weight: 540;
+  }
+  [data-mc='settings'] .phone-settings-search {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--p2-dock-rim, var(--ds-border));
+    border-radius: 999px;
+    background: var(--p2-dock-bg, var(--ds-surface));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-orb-shadow, none);
+    transition: background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+      transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  [data-mc='settings'] .phone-settings-search:active { transform: scale(0.94); }
   [data-mc='settings'] .phone-settings-search[aria-expanded=true] { background: var(--prefs-wash-strong); }
   [data-mc='settings'] :is(.settings-page__search, .settings-page__nav-scroll, .settings-page__head) { display: none; }
   [data-mc='settings'] [data-search-open=true] .settings-page__search,
@@ -86,7 +120,7 @@
   [data-mc='settings'] .settings-page__search-clear { width: 44px; right: 0; }
   [data-mc='settings'] .settings-page__search-results ul { display: grid; grid-template-columns: 1fr 1fr; }
   [data-mc='settings'] .settings-page__content { scrollbar-gutter: auto; scroll-padding-block: 14px; }
-  [data-mc='settings'] .settings-page__content-inner { padding: 20px var(--phone-gutter) 36px; }
+  [data-mc='settings'] .settings-page__content-inner { padding: 20px var(--phone-gutter) calc(112px + env(safe-area-inset-bottom, 0px)); }
   [data-mc='settings'] .settings-page__content-inner > h1 { margin-bottom: 5px; font-size: 23px; }
   [data-mc='settings'] :is(.settings-page__subtitle, .brain-settings) { margin-bottom: 20px; }
   [data-mc='settings'] :is(.mc-settings-tab, .agent-settings) { gap: 22px; }
@@ -95,7 +129,11 @@
   [data-mc='settings'] .mc-settings-section__title { font-size: 15px; line-height: 1.5; letter-spacing: -.01em; }
   [data-mc='settings'] .mc-settings-section__desc,
   [data-mc='settings'] .mc-settings-row__desc { font-size: 13px; line-height: 1.55; }
-  [data-mc='settings'] .mc-settings-card { border-radius: 10px; }
+  [data-mc='settings'] .mc-settings-card {
+    border-radius: 18px;
+    border-color: var(--p2-dock-rim, var(--ds-border));
+    box-shadow: var(--p2-dock-specular, none), var(--p2-mobile-card-shadow, none);
+  }
   [data-mc='settings'] .mc-settings-row {
     flex-direction: column;
     align-items: stretch;
@@ -133,7 +171,9 @@
     background: var(--ds-surface);
     border: 1px solid var(--ds-border);
     border-radius: 5px;
-    box-shadow: none;
+    box-shadow: var(--p2-card-shadow, none);
+    transition: transform var(--p2-dur-med, 200ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+      background-color var(--p2-dur-fast, 130ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   }
   [data-mc='settings'] .mc-settings-row__control > .w-56 { width: 100%; }
   [data-mc='settings'] [data-slot=slider-control] { height: 44px; }
@@ -161,4 +201,13 @@
     outline-offset: -2px;
     box-shadow: none;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mc='settings'] :is(.settings-back, .phone-settings-search, .mc-segmented__indicator) {
+    transition: none !important;
+  }
+}
+:root[data-reduced-motion='true'] [data-mc='settings'] :is(.settings-back, .phone-settings-search, .mc-segmented__indicator) {
+  transition: none !important;
 }

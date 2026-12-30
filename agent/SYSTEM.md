@@ -14,10 +14,12 @@
 | kind | 必填 | 可选 | 约束 |
 | --- | --- | --- | --- |
 | `answer` | `text` | `dispatches`（`Dispatch[]`，默认空）、`immediate` | 无派单时直接显示 text；有派单时只显示可核验的即时答案和系统回执 |
-| `dispatch` | `plugin`、`goal`、`title` | `kind`、`after_tasks`、`references`、`after_task`、`continue_task`、`priority` | `title` ≤60 字；`priority` 整数 0..3，默认 2 |
+| `dispatch` | `plugin`、`goal`、`title` | `kind`、`after_tasks`、`references`、`after_task`、`continue_task`、`priority`、`template` | `title` ≤60 字；`priority` 整数 0..3，默认 2 |
 | `clarify` | `question` | — | 只问一个最关键的缺口，一句话 |
 | `lookup` | — | `task_id`、`queries`、`operation`、`query` | 二者至少给一个，优先 `task_id` |
 | `remember` | `key` | `value` | 省略或 `null` 的 `value` 表示删除该偏好 |
+
+`Dispatch` 可用 `template` 指定「Worker 模板预设」中已启用的 slug，插件权限应与模板一致。用户点名模板时优先采用该模板派单。
 
 `Dispatch` 对象字段：`plugin`（只能取自能力目录）、`goal`（补全后的完整目标）、`title`（≤60 字）、`priority`（0..3，默认 2）、`continue_task`（续作的任务 id）、`after_task`（已有前置任务 id 或同批更早的派单序号，如第二项依赖第一项填写 "@1"）。`continue_task` 与 `after_task` 互斥，多前序可填 after_tasks 数组。只读引用用 references。已有任务续办或补充必填 continue_task，目标不明确先 clarify。
 

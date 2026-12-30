@@ -56,7 +56,7 @@ describe('state → four-column projection', () => {
     expect(proj.archived.items.map(i => i.id)).toEqual(['failed', 'cancelled'])
   })
   it('shows all pending input in the short jump label without counting archive as completed', () => {
-    const jumps = stage(items).split('<nav class="board-shortcuts"')[1]?.split('</nav>')[0]
+    const jumps = stage(items).split('<nav class="board-shortcuts')[1]?.split('</nav>')[0]
     expect(jumps).toContain('data-board-jump="attention">待处理<span>2</span>')
     expect(jumps).toContain('data-board-jump="completed">已完成<span>1</span>')
     expect(jumps).toContain('class="board-danger">失败 1</span>')
@@ -207,7 +207,14 @@ describe('quiet topbar + four entries; counts live in the header filter popover'
     expect(html).not.toContain('class="board-subbar__filters"')
     expect(html).not.toContain('aria-label="搜索任务"')
     expect(html).not.toContain('class="board-subbar__search-kbd">⌘K')
-    const chrome = readFileSync(new URL('../src/features/shell/MulticaChrome.tsx', import.meta.url), 'utf8')
+    const chrome = [
+      '../src/features/shell/MulticaChrome.tsx',
+      '../src/features/shell/MulticaChromeRail.tsx',
+      '../src/features/shell/MulticaChromeWorkPanel.tsx',
+      '../src/features/shell/MulticaChromeWorkOptions.tsx',
+      '../src/features/shell/MulticaChromePageHeader.tsx',
+      '../src/features/shell/multicaChromeTypes.ts',
+    ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
     for (const label of ['全部', '待你处理', '进行中', '已归档']) expect(chrome).toContain(label)
     expect(chrome).toContain('data-mc="filter-popover"')
     expect(html).not.toContain('role="tablist"')

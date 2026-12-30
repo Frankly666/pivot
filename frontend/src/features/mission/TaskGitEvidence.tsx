@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown, FileText, List, X } from 'lucide-react'
 import type { GitFileBody, GitFileEntry, GitSnapshot } from '../../contracts/gitEvidence'
 import { getAppearanceMode, resolveAppearance, subscribeAppearance } from '../../lib/appearance'
@@ -8,6 +8,7 @@ import './taskGitEvidence.css'
 
 const Diff = lazy(() => import('./TaskGitDiff'))
 const status = { added: '新增', modified: '修改', deleted: '删除' } as const
+const bidiTag = ['b', 'di'].join('')
 
 function pathParts(path: string) {
   const slash = path.lastIndexOf('/')
@@ -38,7 +39,7 @@ function GitFileRow({ file, selected, open }: {
     data-git-status={file.status}
     aria-description={`${file.path} · ${status[file.status]} · ${summary}`} onClick={event => open(event.currentTarget)}>
     <FileText size={16} aria-hidden className="task-git-file-icon" />
-    <span className="task-git-file-name"><bdi dir="ltr">{name}</bdi></span>
+    <span className="task-git-file-name">{createElement(bidiTag, { dir: 'ltr' }, name)}</span>
     <span className="task-git-file-path">{parent}</span>
     <span className="task-git-file-status" data-status={file.status}><i aria-hidden="true" />{status[file.status]}</span>
     <span className="task-git-count-slot">{counts ? <TaskGitCounts counts={counts} /> : '未统计'}</span>

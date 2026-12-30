@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { KernelTransport, TransportError } from '../../lib/transport'
+import { TransportError } from '../../lib/transport'
+import { getSharedTransport } from '../../entities/conversation/conversationTransport'
 
 // A signal carries no content. Always ask the owner endpoint for the unread
 // watermark; having opened the schedule screen does not acknowledge anything.
@@ -13,7 +14,7 @@ export function useSchedulesUnread(enabled: boolean): number {
   const [count, setCount] = useState(0)
   useEffect(() => {
     if (!enabled) return
-    const api = new KernelTransport()
+    const api = getSharedTransport()
     let active: AbortController | undefined
     let denied = false
     const update = async () => {

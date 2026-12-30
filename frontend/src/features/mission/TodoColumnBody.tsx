@@ -1,7 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { toggleDraft } from '../../ui/usePopupMotion'
+import { memo, useId, useRef, useState } from 'react'
 import { ArrowUpRight, CircleDashed, Ellipsis, Inbox, Laptop, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { BoardTodo, BoardTodos } from './useBoardTodos'
 import { isPlainEnterSubmit } from './keyboardIntent'
+import { pushUndoToast } from '../../ui/CraftToast'
+import { clearActiveShatter, triggerCardShatter } from './CardExitPhysics'
 
 function localDate(stamp: number) {
   const day = new Date(stamp)
@@ -11,7 +14,7 @@ function localDate(stamp: number) {
   return today.toDateString() === day.toDateString() ? '昨天' : day.toLocaleDateString('zh-CN')
 }
 
-export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask, taskIds }: {
+export const TodoColumnBody = memo(function TodoColumnBody({ desktop, todos, project, searching, onOpenTask, taskIds }: {
   desktop?: boolean
   todos: BoardTodos
   project: string | null
@@ -28,6 +31,7 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
   const composing = useRef(false)
   const [edit, setEdit] = useState<{ original?: BoardTodo; text: string }>()
   const [removing, setRemoving] = useState<BoardTodo>()
+  const [restoredText, setRestoredText] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
 
   function begin(button: HTMLButtonElement, original?: BoardTodo) {
@@ -61,11 +65,16 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
     const confirm = removing?.id === item.id
     if (desktop && item.status === 'draft' && !confirm) {
       const [title, ...body] = item.text.trim().split(/\r?\n/)
-      return <article className="board-todo local-draft" key={item.id} data-todo-id={item.id} data-todo-status="draft">
+      return <article className="board-todo local-draft" key={item.id} data-todo-id={item.id} data-todo-status="draft"
+        data-restoring-card={restoredText === item.text ? 'true' : undefined}
+        onPointerDown={e => { if (!(e.target as Element).closest?.('button, summary')) e.currentTarget.dataset.pressing = 'true' }}
+        onPointerUp={e => { delete e.currentTarget.dataset.pressing }}
+        onPointerCancel={e => { delete e.currentTarget.dataset.pressing }}
+        onPointerLeave={e => { delete e.currentTarget.dataset.pressing }}>
         <div className="todo-info">
           <CircleDashed size={15} aria-label="未发送" />
           {item.project && <span title={item.project}>{item.project}</span>}
-          <details className="draft-actions" onBlur={e => {
+          <details className="draft-actions" onToggle={e=>toggleDraft(e.currentTarget)} onBlur={e => {
             if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
           }} onKeyDown={e => {
             if (e.key === 'Escape') {
@@ -111,10 +120,32 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
       }}>
         <span>{linked ? '仅清除本地记录？' : '删除这条本地待办？'}</span>
         <button type="button" autoFocus onClick={close}>取消</button>
-        <button type="button" data-todo-action="confirm-remove" disabled={item.locked} onClick={() => {
-          if (todos.remove(item.id, removing.revision)) {
-            setNotice(linked ? '已清除本地交接记录。' : '已删除本地待办。')
-            close()
+        <button type="button" data-todo-action="confirm-remove" disabled={item.locked} onClick={(event) => {
+          const snapshotText = item.text
+          const targetRev = removing.revision
+          const cardEl = event.currentTarget.closest<HTMLElement>('[data-todo-id]')
+          const commit = () => {
+            if (todos.remove(item.id, targetRev)) {
+              setNotice(linked ? '已清除本地交接记录。' : '已删除本地待办。')
+              if (!linked) {
+                pushUndoToast({
+                  text: '已删除本地待办',
+                  restoredText: '待办已恢复',
+                  onUndo: () => {
+                    clearActiveShatter()
+                    setRestoredText(snapshotText)
+                    todos.create(snapshotText)
+                    window.setTimeout(() => setRestoredText((cur) => (cur === snapshotText ? null : cur)), 300)
+                  },
+                })
+              }
+              close()
+            }
+          }
+          if (cardEl && import.meta.env.MODE !== 'test') {
+            triggerCardShatter(cardEl, commit, event.currentTarget)
+          } else {
+            commit()
           }
         }}>{linked ? '确认清除' : '确认删除'}</button>
       </div> : <div className="todo-tools">
@@ -135,7 +166,7 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
     </article>
   }
 
-  return <div className="board-todos">
+  return <div className="board-todos" data-editing={edit ? 'true' : undefined} data-has-todos={todos.rows.length > 0 ? 'true' : undefined}>
     <button type="button" ref={add} data-board-action="create-todo" aria-label="新建待办"
       title={!todos.ready ? '确认会话后可新建待办' : edit ? '请先保存或取消当前编辑' : '新建待办 · 仅存此浏览器，仍需手动发送'}
       aria-expanded={!!edit && !edit.original}
@@ -183,4 +214,4 @@ export function TodoColumnBody({ desktop, todos, project, searching, onOpenTask,
       {todos.handedOff.map(row)}
     </details>}
   </div>
-}
+})

@@ -574,7 +574,7 @@ async def test_executor_status_never_lights_unclassified_or_wrong_class_nodes(cl
     codex_seen = now - timedelta(seconds=10)
     add_worker(cloud, "node-codex", labels={"coordinator_v1": True, "executor:codex": "0.104.0"},
                last_seen_at=codex_seen)
-    add_worker(cloud, "node-future", labels={"coordinator_v1": True, "executor:gemini": "1", "custom": True},
+    add_worker(cloud, "node-future", labels={"coordinator_v1": True, "executor:future-cli": "1", "custom": True},
                last_seen_at=now - timedelta(seconds=5))
     add_worker(cloud, "node-invalid", labels={"coordinator_v1": True, "executor:claude-code": "missing",
                                               "executor:pi": "unknown"},

@@ -146,7 +146,7 @@
   font-size: 13px;
 }
 .cloud-setup.p2-cloud-setup .cloud-setup__saved svg { flex: none; color: var(--cs-ok); }
-.cloud-setup.p2-cloud-setup bdi { color: var(--cs-ink); font-weight: 550; }
+.cloud-setup.p2-cloud-setup [dir='auto'] { color: var(--cs-ink); font-weight: 550; unicode-bidi: isolate; }
 .p2-cloud__form { display: grid; gap: 8px; margin-top: 16px; }
 .cloud-setup.p2-cloud-setup .p2-cloud__form label { color: var(--cs-ink); font-size: 13px; font-weight: 550; }
 .cloud-setup.p2-cloud-setup select {

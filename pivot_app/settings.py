@@ -1,4 +1,3 @@
-"""Centralized settings and fixed protocol constants for pivot_app (03 §2.1, 05 G3)."""
 
 from __future__ import annotations
 
@@ -24,7 +23,6 @@ NONCE_RETENTION_SECONDS = 600
 
 @dataclass(frozen=True)
 class SuperAgentPort:
-    """One named installation; replacing credentials does not rename its requests."""
     caller: str
     query_token: str = field(repr=False)
     dispatch_token: str = field(repr=False)
@@ -92,13 +90,10 @@ class AppSettings:
     feedback_repository: str = ""
     feedback_publish: bool = False
     super_agent: SuperAgentPort | None = None
-    # A deliberately private instance; an empty map disables new coding work but keeps the owner guard.
     coding_projects: Mapping[str, CodingProject] | None = None
 
-    # Only the explicit cloud launcher supplies this. It is not a switch to trust proxy headers.
     cloud_origin: str = ""
     intranet_ingress_uid: int | None = None
-    # Explicit opt-in for private owner CVM deployments that expose the full workbench.
     owner_workbench: bool = False
 
     @property

@@ -2,9 +2,9 @@
  * Provenance: /workspace/multica/packages/views/common/segmented-toggle.tsx
  * CSS visual tokens live in settings-multica.css (.mc-segmented-*).
  */
-import { useId, useRef, type ReactNode } from 'react'
-import { motion } from 'motion/react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useReduceMotion } from '../mission/boardMotion'
+import { animatePillStretch } from '../../ui/glidingPill'
 
 export function SegmentedToggle<T extends string>({
   value,
@@ -20,14 +20,58 @@ export function SegmentedToggle<T extends string>({
   readonly ariaLabel: string
 }) {
   const group = useRef<HTMLDivElement>(null)
-  const indicatorId = useId()
+  const pillRef = useRef<HTMLSpanElement>(null)
   const prefersReducedMotion = useReduceMotion()
-  const transition = prefersReducedMotion
-    ? { duration: 0 }
-    : { type: 'spring' as const, stiffness: 500, damping: 38, mass: 0.6 }
+  const [indicator, setIndicator] = useState<{ x: number; width: number } | null>(null)
+  const prevBox = useRef<{ x: number; width: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const host = group.current
+    if (!host) return
+    let frame = 0
+    const measure = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const active = host.querySelector<HTMLButtonElement>('[aria-checked="true"]')
+        if (!active) return
+        const nextX = active.offsetLeft
+        const nextWidth = active.offsetWidth
+        const prev = prevBox.current
+        prevBox.current = { x: nextX, width: nextWidth }
+        setIndicator({ x: nextX, width: nextWidth })
+        if (prev && Math.abs(prev.x - nextX) > 2 && !prefersReducedMotion) {
+          animatePillStretch(
+            pillRef.current,
+            { x: prev.x, y: 0, w: prev.width, h: active.offsetHeight },
+            { x: nextX, y: 0, w: nextWidth, h: active.offsetHeight },
+            true,
+          )
+        }
+      })
+    }
+    measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(host)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+    }
+  }, [value, options.length, prefersReducedMotion])
+
+  const indicatorStyle = indicator
+    ? ({ '--indicator-x': `${indicator.x}px`, '--indicator-width': `${indicator.width}px` } as CSSProperties)
+    : undefined
 
   return (
     <div ref={group} className="mc-segmented" role="radiogroup" aria-label={ariaLabel}>
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        data-slot="segmented-toggle-indicator"
+        data-instant={prefersReducedMotion ? 'true' : undefined}
+        className="mc-segmented__indicator"
+        style={indicatorStyle}
+      />
       {options.map(([key, label], index) => {
         const active = value === key
         return (
@@ -56,15 +100,6 @@ export function SegmentedToggle<T extends string>({
             }}
             className={['mc-segmented__btn', buttonClassName, active ? 'is-active' : ''].filter(Boolean).join(' ')}
           >
-            {active ? (
-              <motion.span
-                layoutId={indicatorId}
-                transition={transition}
-                aria-hidden="true"
-                data-slot="segmented-toggle-indicator"
-                className="mc-segmented__indicator"
-              />
-            ) : null}
             <span className="mc-segmented__label">{label}</span>
           </button>
         )

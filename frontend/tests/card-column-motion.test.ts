@@ -1,3 +1,5 @@
+import { createTiles, flight } from '../src/features/mission/CardExitParticles'
+import { parseWaveStops, waveAt, waveGeometry } from '../src/features/mission/ShockwaveLayer'
 import { transitions } from '../src/features/mission/BoardTransitions'
 /** Focused checks for cross-column identity, sheet presence and running loader. */
 import { describe, expect, it } from 'vitest'
@@ -200,5 +202,71 @@ describe('sheet enter + exit and the official running loader', () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
     expect(css).toContain('var(--dur-fast) var(--ease-out)')
     expect(card(item({ state: 'working' }))).not.toContain('Stop')
+  })
+})
+
+describe('calibre surface motion', () => {
+  it('parses minified hex and rgb wave stops', () => {
+    const hex = parseWaveStops(['#6e96ff', '#b482ff', '#69f', 'rgb(255 180 120)'])
+    expect(hex).not.toBeNull()
+    expect(Array.from(hex!)).toEqual(Array.from(Float32Array.from([
+      0x6e / 255, 0x96 / 255, 1,
+      0xb4 / 255, 0x82 / 255, 1,
+      0x66 / 255, 0x99 / 255, 1,
+      1, 180 / 255, 120 / 255,
+    ])))
+    expect(parseWaveStops(['rgb(110, 150, 255)', 'rgb(180, 130, 255)', 'rgb(255, 130, 190)', 'rgba(255, 180, 120, 0.8)'])?.length).toBe(12)
+    expect(parseWaveStops(['#6e96ff', 'invalid', '#fff', '#000'])).toBeNull()
+    expect(parseWaveStops(['#6e96ff'])).toBeNull()
+  })
+
+  it('moves the wave fast but preserves the 1s optical tail', () => {
+    expect(waveAt(-10).energy).toBe(0)
+    expect(waveAt(100).travel).toBeCloseTo(0.463,2)
+    expect(waveAt(200).travel).toBeCloseTo(0.713,2)
+    expect(waveAt(500).energy).toBeGreaterThan(0.75)
+    expect(waveAt(1000)).toEqual({travel:1,energy:0})
+    expect(waveAt(1040)).toEqual({travel:1,energy:0})
+  })
+
+  it('sweeps the far edge of the rail while there is still visible energy', () => {
+    for (const [width, height, cx] of [[390, 844, 258], [1440, 900, 856], [3440, 1440, 3370]]) {
+      for (const top of [true, false]) {
+        const { x, y, aspect, radiusAt } = waveGeometry(width, height, cx, top)
+        const { travel, energy } = waveAt(750)
+        expect(energy).toBeGreaterThan(0.4)
+        for (const edge of [0, width]) {
+          const corner = Math.hypot((edge - x) * aspect, (top ? height : 0) - y)
+          expect(radiusAt(travel)).toBeGreaterThan(corner)
+        }
+      }
+    }
+  })
+
+  it('covers the complete card texture without discarding the last pixel', () => {
+    const w=217, h=199
+    let i=0
+    const tiles=createTiles(w,h,()=>[0.91,0.21,0.62,0.58,0.12][i++%5])
+    expect(new Set(tiles.map(t=>t.tier))).toEqual(new Set([36,18,9]))
+    const pixels=new Uint8Array(w*h)
+    for (const tile of tiles) {
+      for(let y=tile.y;y<tile.y+tile.height;y++) {
+        for(let x=tile.x;x<tile.x+tile.width;x++) pixels[y*w+x]++
+      }
+    }
+    expect(pixels.every(n=>n===1)).toBe(true)
+  })
+
+  it('reflects velocity by .42 exactly once, independent of the render cadence', () => {
+    const path=flight(20,-126,260)
+    expect(path.hit).toBeGreaterThan(0.45)
+    expect(path.at(0)).toBe(20)
+    expect(path.at(path.hit)).toBeCloseTo(260)
+    const dt=0.00001
+    const incoming=(260-path.at(path.hit-dt))/dt
+    const outgoing=(path.at(path.hit+dt)-260)/dt
+    expect(outgoing/incoming).toBeCloseTo(-0.42,4)
+    expect(path.at((path.hit+path.rest)/2)).toBeLessThan(260)
+    expect(path.at(5)).toBeCloseTo(260)
   })
 })

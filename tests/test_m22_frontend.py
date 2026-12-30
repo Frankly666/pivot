@@ -26,8 +26,10 @@ def test_timeline_reads_the_existing_detail_endpoint_through_transport() -> None
     assert "/user/artifacts/${encodeURIComponent(sha256)}" in transport
     # The wall re-reads the open detail from the live row, so an SSE task push refreshes the steps.
     host = read("features/mission/OrcaChatHost.tsx")
-    assert "detailKey = selectedItem" in host and "taskId, detailKey, retry" in host
-    assert "transport.fetchTaskDetail" in host and "detail?.events" in host
+    detail_sync = read("features/mission/useTaskDetailSync.ts")
+    assert "useTaskDetailSync" in host
+    assert "detailKey = selectedItem" in detail_sync and "taskId, detailKey, retry" in detail_sync
+    assert "transport.fetchTaskDetail" in detail_sync and "detail?.events" in detail_sync
     assert "isHeartbeatEvent" in read("features/mission/taskFlowModel.ts")
 
 

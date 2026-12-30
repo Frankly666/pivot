@@ -56,6 +56,7 @@ export const INITIAL_STATE: ConsoleState = {
 export type StoreAction =
   | { type: 'snapshot'; snapshot: Omit<ConsoleState, 'snapshotRevision' | 'initialSnapshot' | 'connected' | 'activeTurnId' | 'activeTurnStatus' | 'dispatchedTurnId' | 'lastTurnStatus' | 'settings' | 'error'> & { active_turn?: { turn_id: string; status: 'pending' | 'processing' } | null }; settings?: SettingsDto }
   | { type: 'workers'; workers: readonly WorkerNodeDto[] }
+  | { type: 'plugins'; plugins: readonly PluginCatalogDto[] }
   | { type: 'notice'; error: string }
   | { type: 'configuration'; configuration: SettingsDto }
   | { type: 'preferences'; preferences: Readonly<Record<string, string>> }
@@ -103,6 +104,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
       error: action.error ?? null }
   }
   if (action.type === 'workers') return { ...state, workers: action.workers }
+  if (action.type === 'plugins') return { ...state, plugins: action.plugins }
   if (action.type === 'notice') return { ...state, error: action.error }
   if (action.type === 'configuration') {
     return { ...state, settings: action.configuration, error: null }
@@ -136,7 +138,7 @@ export function reduceConsoleState(state: ConsoleState, action: StoreAction): Co
   }
   const { kind, payload } = action
   if (kind === 'heartbeat') return { ...state, connected: true, error: null }
-  if (kind === 'runtime') return { ...state, paused: Boolean(payload.paused) }
+  if (kind === 'runtime') return typeof payload.paused === 'boolean' ? { ...state, paused: payload.paused } : state
   if (kind === 'turn') {
     const phase = String(payload.phase ?? '')
     const turnId = String(payload.turn_id ?? '')

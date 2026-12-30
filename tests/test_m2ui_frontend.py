@@ -70,10 +70,12 @@ def test_stream_has_watchdog_and_snapshot_first_reconnect() -> None:
     assert "STREAM_STALE_MS" in transport
     assert re.search(r"onerror\s*=\s*\(\)\s*=>\s*settle\(", transport)
     shell = read("features/shell/AppShell.tsx")
-    assert "reconnectDelay" in shell
+    conn = read("features/shell/useAppShellConnection.ts")
+    assert "useAppShellConnection" in shell
+    assert "reconnectDelay" in conn
     # Every (re)connect fetches the snapshot before opening the stream.
-    snapshot_at = shell.index("fetchSnapshot()")
-    stream_at = shell.index("openStream(")
+    snapshot_at = conn.index("fetchSnapshot()")
+    stream_at = conn.index("openStream(")
     assert snapshot_at < stream_at
     assert "retryConnect" in shell
 

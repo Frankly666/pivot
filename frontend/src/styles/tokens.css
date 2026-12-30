@@ -142,3 +142,32 @@
   --status-muted: var(--theme-muted);
   --status-approval: var(--state-attention);
 }
+
+/* Four sRGB stops, shared by the shader and the software renderer. */
+:root {
+  --wave-1: rgb(110 150 255); --wave-2: rgb(180 130 255); --wave-3: rgb(255 130 190); --wave-4: rgb(255 180 120);
+  --exit-ember: #f2bb5e; --exit-scorch: #865128; --exit-edge: #fffbea;
+  --exit-plume: #fdb5a5; --exit-mist: rgb(255 191 150 / 0%); --exit-flame: #ffc78f; --exit-paper: #95bb7a;
+}
+:root.dark {
+  --wave-1: rgb(80 140 255); --wave-2: rgb(160 110 255); --wave-3: rgb(255 110 180); --wave-4: rgb(255 190 140);
+  --exit-paper: #54856a; --exit-scorch: #683722;
+}
+:root[data-wave='halo'] {
+  --wave-1: rgb(255 140 50); --wave-2: rgb(255 175 60); --wave-3: rgb(245 200 80); --wave-4: rgb(255 225 150);
+}
+:root.dark[data-wave='halo'] {
+  --wave-1: rgb(255 150 60); --wave-2: rgb(255 190 70); --wave-3: rgb(255 225 120); --wave-4: rgb(255 245 210);
+}
+:root[data-wave='frost'] {
+  --wave-1: rgb(40 190 150); --wave-2: rgb(50 170 210); --wave-3: rgb(140 210 90); --wave-4: rgb(180 235 215);
+}
+:root.dark[data-wave='frost'] {
+  --wave-1: rgb(80 220 175); --wave-2: rgb(70 195 225); --wave-3: rgb(180 240 150); --wave-4: rgb(235 255 245);
+}
+:root[data-wave='spark'] {
+  --wave-1: rgb(130 95 240); --wave-2: rgb(185 125 245); --wave-3: rgb(245 185 80); --wave-4: rgb(250 215 120);
+}
+:root.dark[data-wave='spark'] {
+  --wave-1: rgb(140 100 255); --wave-2: rgb(200 130 255); --wave-3: rgb(255 200 110); --wave-4: rgb(255 235 170);
+}

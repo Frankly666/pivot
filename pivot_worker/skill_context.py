@@ -1,6 +1,21 @@
-"""Give restricted CLIs bounded access to verified, selected skill instructions."""
 import hashlib
 import re
+from pathlib import Path
+from typing import Any
+
+
+def describe_template(job: dict[str, Any]) -> str:
+    tpl = job.get('template')
+    if not isinstance(tpl, dict) or not tpl.get('instructions'):
+        return ''
+    instructions = tpl['instructions']
+    if not isinstance(instructions, str) or hashlib.sha256(instructions.encode('utf-8')).hexdigest() != tpl.get('sha256'):
+        raise ValueError('template digest changed')
+    return f"\n\n本作业套用角色模板「{tpl['name']}」（{tpl['slug']}），请在目标与权限范围内遵循：\n{instructions}"
+
+
+def compose_goal_context(job: dict[str, Any], config_dir: Path | None) -> str:
+    return describe_template(job) + (describe(config_dir, job.get('equipment', [])) if config_dir else '')
 
 
 def describe(config_dir, equipment):

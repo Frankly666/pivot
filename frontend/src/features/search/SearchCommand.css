@@ -1,27 +1,50 @@
 /* Global task search palette. Geometry comes from the shell; this layer owns
  * harness-friendly grouping, active selection and touch sizing. */
+.mc-search__overlay[data-mc='search-command'] {
+  animation: p2-search-scrim var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
 .mc-search[data-search-palette] {
   border: 1px solid var(--p2-border, var(--ds-border));
-  border-radius: 12px;
+  border-radius: var(--p2-panel-radius, 16px);
   background: var(--p2-surface, var(--ds-surface));
   color: var(--p2-ink, var(--ds-foreground));
   box-shadow: var(--p2-popup-shadow, var(--ds-floating-shadow));
+  transform-origin: center top;
+  animation: none;
+}
+
+@keyframes p2-search-scrim {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mc-search[data-search-palette] .mc-search__list { position:relative; }
+
+@media (min-width: 768px) {
+  .mc-search[data-search-palette] {
+    margin-top: clamp(72px, 16vh, 152px);
+  }
 }
 
 .mc-search[data-search-palette] .mc-search__frame { min-height: 0; }
 
 .mc-search[data-search-palette] .mc-search__input-row {
-  gap: 8px;
-  min-height: 52px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--p2-border, var(--ds-border));
-  transition: border-color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease),
-    box-shadow var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease);
+  gap: 9px;
+  min-height: 48px;
+  padding: 6px 12px 6px 14px;
+  border-bottom: 1px solid var(--p2-divider, var(--p2-border, var(--ds-border)));
+  box-shadow: none;
+  transition: border-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .mc-search[data-search-palette] .mc-search__input-row:focus-within {
-  border-bottom-color: color-mix(in srgb, var(--p2-accent, var(--p2-ring, var(--ds-ring))) 58%, var(--p2-border, var(--ds-border)));
-  box-shadow: inset 0 -1px color-mix(in srgb, var(--p2-accent, var(--p2-ring, var(--ds-ring))) 55%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--p2-ink) 18%, var(--p2-border, var(--ds-border)));
+  box-shadow: none;
+}
+
+.mc-search[data-search-palette] .mc-search__input-row:focus-within .mc-search__input-icon {
+  color: var(--p2-ink, var(--ds-foreground));
 }
 
 @media (min-width: 768px), (pointer: fine) {
@@ -31,7 +54,10 @@
   }
 }
 
-.mc-search[data-search-palette] .mc-search__input-icon { color: var(--p2-muted, var(--ds-muted-foreground)); }
+.mc-search[data-search-palette] .mc-search__input-icon {
+  color: var(--p2-muted, var(--ds-muted-foreground));
+  transition: color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
 
 .mc-search[data-search-palette] .mc-search__input {
   min-height: 36px;
@@ -59,8 +85,9 @@
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition: background-color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease),
-    color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease);
+  transition: background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .mc-search[data-search-palette] .mc-search__icon-button { width: 36px; padding: 0; }
@@ -73,7 +100,8 @@
 
 .mc-search[data-search-palette] .mc-search__icon-button:active,
 .mc-search[data-search-palette] .mc-search__close:active {
-  background: var(--p2-subtle, var(--ds-muted));
+  background: var(--p2-pressed, var(--p2-subtle, var(--ds-muted)));
+  transform: scale(0.95);
 }
 
 .mc-search[data-search-palette] :is(.mc-search__icon-button, .mc-search__close, .mc-search__empty-action, .mc-search__row):focus-visible {
@@ -82,14 +110,22 @@
 }
 
 .mc-search[data-search-palette] .mc-search__esc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 30px;
   padding: 1px 6px;
-  border: 1px solid var(--p2-border, var(--ds-border));
+  border: 1px solid var(--p2-field-edge, var(--p2-border, var(--ds-border)));
   border-radius: 6px;
   background: var(--p2-subtle, var(--ds-muted));
+  box-shadow: inset 0 -1px 0 var(--p2-border, var(--ds-border));
   color: var(--p2-muted, var(--ds-muted-foreground));
-  font-size: 11px;
+  font-family: var(--font-mono, var(--p2-font));
+  font-size: 10.5px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
   line-height: 18px;
+  text-transform: uppercase;
   text-align: center;
 }
 
@@ -121,29 +157,62 @@
 }
 
 .mc-search[data-search-palette] .mc-search__row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
   min-height: 36px;
-  padding: 8px 10px;
+  padding: 8px 10px 8px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--p2-radius, 9px);
   background: transparent;
   color: var(--p2-ink, var(--ds-foreground));
   font-size: 14px;
   line-height: 20px;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease);
+  transition:
+    background-color var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+  animation: none;
+}
+
+.mc-search[data-search-palette] .mc-search__row::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-ink) 62%, transparent);
+  opacity: 0;
+  transform: translate3d(0, -50%, 0) scaleY(0.45);
+  transition:
+    opacity var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .mc-search[data-search-palette] .mc-search__row:hover {
-  background: var(--p2-hover, var(--ds-surface-hover));
+  background: color-mix(in srgb, var(--p2-tonal, var(--p2-hover)) 64%, transparent);
 }
 
 .mc-search[data-search-palette] .mc-search__row[aria-selected='true'] {
-  background: var(--p2-selected, var(--p2-hover));
+  background: var(--p2-tonal, var(--p2-selected));
+  box-shadow: none;
+}
+
+.mc-search[data-search-palette] .mc-search__row[aria-selected='true']::before {
+  opacity: 1;
+  transform: translate3d(0, -50%, 0) scaleY(1);
+}
+
+.mc-search[data-search-palette] .mc-search__row[aria-selected='true'] .mc-search__row-label {
+  font-weight: 520;
+}
+
+.mc-search[data-search-palette] .mc-search__row:active {
+  transform: scale(0.992);
 }
 
 .mc-search[data-search-palette] .mc-search__row:focus-visible { outline-offset: -2px; }
@@ -154,6 +223,11 @@
   height: 6px;
   border-radius: 50%;
   background: var(--p2-muted, var(--ds-muted-foreground));
+  transition: transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.mc-search[data-search-palette] .mc-search__row[aria-selected='true'] .mc-search__row-dot {
+  transform: scale(1.18);
 }
 
 .mc-search[data-search-palette] .mc-search__row[data-search-result-state='working'] .mc-search__row-dot { background: var(--p2-accent, var(--p2-primary)); }
@@ -175,11 +249,12 @@
   flex: none;
   max-width: 32%;
   overflow: hidden;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--p2-subtle, var(--ds-muted));
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--p2-border, var(--ds-border)) 72%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p2-subtle, var(--ds-muted)) 66%, transparent);
   color: var(--p2-muted, var(--ds-muted-foreground));
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -187,12 +262,18 @@
 
 .mc-search[data-search-palette] .mc-search__row-enter {
   flex: none;
-  color: var(--p2-accent, var(--p2-primary));
+  color: var(--p2-ink, var(--p2-primary));
   opacity: 0;
-  transition: opacity var(--p2-motion-fast, 120ms) var(--p2-ease-standard, ease);
+  transform: translate3d(-4px, 0, 0);
+  transition:
+    opacity var(--p2-dur-fast, 120ms) var(--p2-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--p2-dur-fast, 120ms) var(--p2-ease-snappy, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
-.mc-search[data-search-palette] .mc-search__row[aria-selected='true'] .mc-search__row-enter { opacity: 1; }
+.mc-search[data-search-palette] .mc-search__row[aria-selected='true'] .mc-search__row-enter {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
 
 .mc-search[data-search-palette] .mc-search__empty {
   display: flex;
@@ -246,7 +327,8 @@
   gap: 8px;
   min-height: 36px;
   padding: 8px 14px;
-  border-top: 1px solid var(--p2-border, var(--ds-border));
+  border-top: 1px solid var(--p2-divider, var(--p2-border, var(--ds-border)));
+  background: var(--p2-sidebar, var(--p2-subtle, transparent));
   color: var(--p2-muted, var(--ds-muted-foreground));
   font-size: 12px;
   line-height: 18px;
@@ -269,6 +351,7 @@
 
 @media (max-width: 480px), (pointer: coarse) {
   .mc-search[data-search-palette] .mc-search__input-row { min-height: 56px; padding: 6px 8px 6px 12px; }
+  .mc-search[data-search-palette] .mc-search__input { min-height: 44px; }
   .mc-search[data-search-palette] .mc-search__esc { display: none; }
   .mc-search[data-search-palette] .mc-search__icon-button { width: 44px; }
   .mc-search[data-search-palette] .mc-search__icon-button,
@@ -280,7 +363,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mc-search[data-search-palette] :is(.mc-search__input-row, .mc-search__icon-button, .mc-search__close, .mc-search__row, .mc-search__row-enter) {
+  .mc-search__overlay[data-mc='search-command'],
+  .mc-search[data-search-palette] {
+    animation: none;
+  }
+  .mc-search[data-search-palette] .mc-search__row { animation: none; }
+  .mc-search[data-search-palette] :is(.mc-search__input-row, .mc-search__input-icon, .mc-search__icon-button, .mc-search__close, .mc-search__row, .mc-search__row::before, .mc-search__row-dot, .mc-search__row-enter) {
     transition: none;
   }
+}
+:root[data-reduced-motion='true'] .mc-search__overlay[data-mc='search-command'],
+:root[data-reduced-motion='true'] .mc-search[data-search-palette] {
+  animation: none;
+}
+:root[data-reduced-motion='true'] .mc-search[data-search-palette] .mc-search__row { animation: none; }
+:root[data-reduced-motion='true'] .mc-search[data-search-palette] :is(.mc-search__input-row, .mc-search__input-icon, .mc-search__icon-button, .mc-search__close, .mc-search__row, .mc-search__row::before, .mc-search__row-dot, .mc-search__row-enter) {
+  transition: none;
 }
