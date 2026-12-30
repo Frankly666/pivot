@@ -1,8 +1,8 @@
 # Pivot UI Craft 规范（枯白啃设计沉淀与工程红线）
 
-本文档把项目已落地的核心动效基线（第 002 / 013 / 014 / 017 期）与用户新增沉淀的 **11 期交互/排版规范（第 022 / 023 / 025–033 期）** 统一收敛为可执行、可测试、可审计的工程标准。
+本文档把项目已落地的核心动效基线（第 002 / 013 / 014 / 017 期）、首批 11 期交互/排版规范（第 022 / 023 / 025–033 期），以及新增沉淀的 **8 期系统规范（第 005 / 006 / 008 / 009 / 015 / 017 完整版 / 018 / 036 期）** 统一收敛为可执行、可测试、可审计的工程标准。
 
-> 说明：第 029 期在用户提交素材中出现两次，已合并去重。全部参数均与 [gemini-motion-acceptance.md](gemini-motion-acceptance.md) 中的工程硬红线核对一致。
+> 说明：第 029 期在早先提交素材中出现两次，已合并去重。全部参数均与 [gemini-motion-acceptance.md](gemini-motion-acceptance.md) 中的工程硬红线核对一致；新规范按 Pivot 工程与克制审美合理适配（如禁用 `backdrop-filter` / `Sparkles` 图标）。
 
 ---
 
@@ -132,3 +132,70 @@
 | Ep 031 | `AgentCurveLoader.tsx` / `agentCurveLoader.css` | `DailyConfigCards.tsx`、`TurnActivityLine.tsx` |
 | Ep 032 | `OverlayScrollbar.tsx` / `overlayScrollbar.css`、`StickyTableScroll.tsx` | `Daily.tsx`（含对话刻度、日期气泡、宽表吸底）、`OrcaChatTranscript.tsx` |
 | Ep 033 | `--p2-inner-radius`、`2:1` 组间距与无框条目 | `TaskBrief.tsx` / `taskBrief.css`、`settings-workspace.css`、`materials.css` |
+
+---
+
+## 五、新增沉淀 8 期规范（Ep 005 / 006 / 008 / 009 / 015 / 017 完整版 / 018 / 036）
+
+### Ep 005 · 灵动拖拽排序（动态避让）
+- **光标反馈**：可拖拽手柄悬停 `cursor: grab`，按下拖拽中 `cursor: grabbing`。
+- **落点插入线**：出现在目标槽位间隙，入场从中心向两侧展开（横向 `scaleX(0.15) → 1`，纵向 `scaleY(0.15) → 1`，`transform-origin: center`），拖动时随目标平滑移动。
+- **动态避让波纹**：插入线两侧元素向外避让，距离越近移动越多、动得越早：
+  - `nudge(n) = 10px × 0.7^n`
+  - `delay(n) = 24ms × n`（`n` 为与插入线相隔的层数，紧挨着为 `0`）
+  - 横向看板列与纵向导航栏均适用；`reduced-motion` 下关闭位移延迟与动画。
+
+### Ep 006 · 像书一样翻开的卡片（克制适配）
+- **适用范围**：不铺满全站列表，仅使用 **Minimal（极简文档册）** 风格克制落地于 `Skill` 与 `doc` 类 16:9 封面卡片（`data-book-fold="true"`），避免遮挡或破坏卡片信息可读性。
+- **层级与参数**：封面左侧边缘叠合 `2–3` 层薄文档内页（`.mp-cover__pages`），悬停时沿左边线柔和微翻展开，外层翻得多、内层翻得少且更晚（`delay(n) = 28ms × n`，角度按 16:9 封面比例收敛），移开时倒序合上；光从上方投射，展开时底部投影轻微拉长。
+- **触控与减弱动效**：粗指针/移动端与 `reduced-motion` 下保持静态平整。
+
+### Ep 008 · 长导航与知识文档布局
+- **独立滚动与边缘渐隐**：左侧长列表导航（`DailyHistorySidebar`、`WorkPanel`、`SettingsModal`）与正文独立滚动；超出一屏时在被截断的上/下边缘动态渲染 `24px` `mask-image` 渐变遮罩，滚至尽头收敛为 `0px`，并在溢出一侧显示克制的居中微箭头线索。
+- **移动端可读性**：抽屉/列表行高 `≥ 44px`，点击切换清晰；顶部 `<meta name="theme-color">` 与浅/深顶栏及托盘底色保持一致，避免地址栏断层。
+- **文末延伸引导**：报告/详情/能力说明文末就近提供贴近正文样式的延伸操作（如「以此能力发起任务」），不额外制造厚重横幅。
+
+### Ep 009 · 浮层选型规范（Tooltip / Popover / Popconfirm / Drawer / Dialog）
+- **Tooltip vs Popover**：Tooltip 仅用于纯文字补充说明；只要需要放置操作按钮，一律改为点击打开的 Popover。
+- **最小打扰确认**：
+  - **可撤销操作**（如归档对话、移除卡片）：直接执行，并弹出 `5s` 环形倒计时撤销 Toast（`pushUndoToast`）。
+  - **轻量不可逆操作**（删除单条对话、卸载插件/MCP/Skill、移除商城源）：统一使用就地确认浮层 `CraftPopconfirm`（挂载 `document.body`、遵守 Ep 026 避让），禁止原生 `window.confirm`。
+  - **高影响或批量操作**：使用居中模态 Dialog。
+- **表单载体选型**：短表单且无需参照主界面 → Dialog；长表单或需边看列表/正文边操作 → 侧滑 Drawer（桌面）/ 通栏底部抽屉（移动）。
+
+### Ep 015 · 界面连续性
+- **统一曲线与桌面节奏**：使用无过冲连续性曲线 `cubic-bezier(0.32, 0.72, 0, 1)`（快起长收）；桌面端时长约为移动端 `2/3`（整屏切换 `300–460ms`，菜单/弹层 `230–330ms`）。
+- **锚点展开与半程淡入**：菜单/Popover/Popconfirm 一律自触发按钮原位展开（`transform-origin` 对齐锚点）；仅结束态出现的内容在位移过半后再淡入，避免初帧拥挤。
+- **指示条先伸展再落位**：Tab 下划线/胶囊切换时沿移动方向短暂伸展，再收敛落位至目标项宽；卡片展开/关闭保留原位连续过渡。
+
+### Ep 017 · 4 种等待状态全站参数补完
+- **Spinner（几秒内完成的轻操作）**：按钮按下即转，至少转满一圈 `640ms` 并停在整圈（`useFullTurnSpin`），完成后配合轻量 Status Toast 回执，不打断操作。
+- **Skeleton（已知结构的大面积列表/卡片）**：`useDelayedLoading(loading, 300, 500)`（`300ms` 内不出现、出现后至少停留 `500ms`），扫光 `1.2s` 一次；真实内容到达后原地替换并按 `40ms` 间隔逐项微幅淡入，零布局跳动。
+- **Progress（上传/安装/发布/诊断等耗时任务）**：开始约 `0.5s` 后显现进度条，`1s` 后补充当前阶段或剩余/已用时间提示，完成后原地蜕变为结果 + 可选操作按钮。
+- **Optimistic（高频开关/置顶/归档）**：结果即时生效并后台提交；失败时整行/整卡 `6px` 水平轻晃（`triggerOptimisticShake`）、自动回滚原态并附带原因与重试入口。
+
+### Ep 018 · 3D 光感凭证卡（克制适配）
+- **使用边界**：严禁滥用于普通列表/表格卡片；仅落地于「商城能力详情」顶部的 **能力凭证卡** `CraftFoilCard`，用作签名校验与身份凭证的高质感锚点。
+- **材质预设（去违禁项）**：精简保留 3 套克制预设——`Etched`（蚀刻暗纹）、`Chrome`（拉丝铬银）、`Prism`（微棱镜虹彩）；**严格禁用 `Sparkles` 图标、`✦` 符号与 `backdrop-filter`**。
+- **物理细节**：随指针方向 3D 倾斜（最大 `12°`），离开平滑回弹；镭射层与高光随光点移动，边框亮边仅在靠近光点处若隐若现；封面与角标具不同深度视差；点击卡片翻转至背面展示完整 `SHA-256`、发布者、来源 URL、版本与权限层级，翻转抬起时露出 **`10px` 物理厚度侧边**。`reduced-motion` 下关闭倾斜与连续晃动，保留即时正/背面切换。
+
+### Ep 036 · 侧边栏层级与折叠细节
+- **三种层级与移动端**：
+  - **Divided（分割）**：控制台/工作区信息密集界面，与页面同层用 `1px` 细线隔开；展开宽 `240px`、菜单行高 `36px`、图标 `18px`，折叠态保留同位置图标列或统一展开手柄。
+  - **Inset（内嵌）**：列表与详情并存场景，外围与卡片间距保持 `8px`，嵌套圆角严格满足 `内圆角 = 外圆角 - 间距`。
+  - **Mobile（移动端）**：侧栏默认隐藏，抽屉占屏宽 `84%`（`min(84vw, 340px)`），触控菜单行高 `44px`。
+- **折叠一致性与动画**：折叠动画 `560–600ms`（统一取 `580ms cubic-bezier(0.32, 0.72, 0, 1)`，快起慢收）；折叠/展开按钮始终是同一水平基准线上的稳定锚点，零纵向跳动。
+- **第二栏自动让位**：视口宽度不足以同时容纳左栏 + 主内容 + 右侧详情/双栏时，打开右侧详情或第二栏自动先折叠左侧工作侧边栏，关闭后若用户未手动改动则平滑恢复。
+
+### 新增 8 期落点对照表
+
+| 期数 | 共享基座 (`frontend/src/ui/`) | 业务落点 |
+| --- | --- | --- |
+| Ep 005 | `useRailDrag.ts`（动态避让与居中插入线） | `navigation.css`、`mission.css`（看板列拖拽手柄） |
+| Ep 006 | `.mp-cover__pages`（Minimal 极简翻页叠层） | `MarketplaceCover.tsx`、`marketplace.css` |
+| Ep 008 | `useVerticalScrollFade`（`overflowCraft.tsx`） | `DailyHistorySidebar.tsx`、`MulticaChromeWorkPanel.tsx`、`SettingsModalTabs.tsx` |
+| Ep 009 | `CraftPopconfirm.tsx` / `craft-popconfirm.css`、`pushUndoToast` | `PluginsTabPanel.tsx`、`McpTabPanel.tsx`、`SkillsTabPanel.tsx`、`SourcesTabPanel.tsx`、`DailyHistorySidebar.tsx` |
+| Ep 015 | `continuity.ts`、`transform-origin` 锚点曲线 | `DailyThreadMenu.tsx`、`DailyModePicker.tsx`、`OnlineAgentsPopover.tsx`、`PluginLibrary.tsx`（`.pl-tabs__ink` 伸展落位） |
+| Ep 017（完整版） | `CraftSkeleton.tsx`、`useFullTurnSpin`、`CraftToast.tsx` 延迟/阶段提示、`triggerOptimisticShake` | `PluginLibrary.tsx`、`Schedules.tsx`、`HostExtensionsPanel.tsx`、`IntranetAgentHub.tsx`、`ExecutorsPane.tsx`、`CloudSetup.tsx`、`WorkerGuide.tsx`、`McpTabPanel.tsx`、`SkillsTabPanel.tsx` |
+| Ep 018 | `CraftFoilCard.tsx` / `craft-foil-card.css` | `MarketplaceModals.tsx`（能力详情凭证卡） |
+| Ep 036 | `580ms` 折叠曲线、同心圆角、窄视口自动让位 | `MulticaChromeWorkPanel.tsx`、`MulticaChromePageHeader.tsx`、`multica-chrome.css`、`MissionControlStage.tsx`、`Daily.tsx`、`DailyHistorySidebar.tsx`、`daily.css` |
