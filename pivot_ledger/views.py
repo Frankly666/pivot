@@ -13,6 +13,7 @@ from pivot_ledger.event_fields import (
     event_payload,
     event_reasoning_fields,
     event_status_fields,
+    event_template_fields,
 )
 from pivot_ledger.git_evidence import STAGED_KIND
 from pivot_ledger.memory import excerpt, summary_context
@@ -214,6 +215,7 @@ def _orm_task_result(db: Session, row: S.Task) -> dict[str, Any]:
         raw = {"id": event.id, "kind": event.kind, "summary": event.summary,
                "actor": event.actor, "occurred_at": event.occurred_at.isoformat()}
         events.append({**raw, **branch, **event_diff_fields(payload),
+                       **event_template_fields(payload, job.envelope if job else None),
                        **event_reasoning_fields(payload), **event_status_fields(payload, row.state)})
     return {
         "task": task_to_view(row).model_dump(mode="json"), "events": events,
@@ -252,7 +254,10 @@ def events_after(db: Session, cursor: int, limit: int = 50) -> list[dict[str, An
         return read_sql.events_after(db, cursor, limit)
     rows = db.scalars(select(S.Event).where(S.Event.kind != STAGED_KIND)
                       .order_by(S.Event.ingested_at).offset(max(0, cursor)).limit(limit)).all()
+    ids = {e.job_id for e in rows if e.job_id}
+    jobs = {(j.task_id, j.id): j.envelope for j in db.scalars(select(S.Job).where(S.Job.id.in_(ids)))} if ids else {}
     return [{"id": e.id, "task_id": e.task_id, "job_id": e.job_id, "kind": e.kind,
+             **event_template_fields(event_payload(e), jobs.get((e.task_id, e.job_id))),
              "notify": e.notify, "summary": e.summary, "actor": e.actor,
              "occurred_at": e.occurred_at.isoformat()} for e in rows]
 

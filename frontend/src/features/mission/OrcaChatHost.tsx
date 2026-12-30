@@ -4,6 +4,7 @@ import type { PromptPreview } from './PromptBubble'
 import './OrcaMobile.css'
 import './OrcaInteraction.css'
 import { AgentAssignPicker } from './AgentAssignPicker'
+import { TemplateAssignPicker } from './TemplateAssignPicker'
 import type { TaskSidePane } from './TaskPanel'
 import { globalDrawerEscape, TASK_DESKTOP_KEYS, taskDrawerEscape } from './taskDrawerKeyboard'
 import { TaskGitFiles } from './TaskGitEvidence'
@@ -70,7 +71,7 @@ export function OrcaChatHost({
   // and the detail effect dependency tuple [transport, taskId, detailKey, retry, state.connected].
   // Model preference compatibility: savePreference('model.worker', value || null).
   // The dock keeps side !== 'terminal' && side !== 'diff' && layout === 'dock' behavior in OrcaChatDrawer.
-  const { drafts, todo, selectedExecutor, setSelectedExecutor, explicitModel, readyAgents, choice, selectModel, setModelError } = useGlobalChatModel({ state, selectedItem, savePreference, todos })
+  const { drafts, todo, selectedExecutor, setSelectedExecutor, selectedTemplate, setSelectedTemplate, workerTemplates, explicitModel, readyAgents, choice, selectModel, setModelError } = useGlobalChatModel({ state, selectedItem, savePreference, todos, transport })
   useEffect(() => {
     if (import.meta.env.MODE === 'test' || typeof window === 'undefined') return
     const run = () => { void preloadOrcaChatView(); void import('./OrcaComposer') }
@@ -142,8 +143,8 @@ export function OrcaChatHost({
   const observe = todos?.observe
   useEffect(() => observe?.(dialogMessages, outbox.entries), [observe, dialogMessages, outbox.entries])
   const submit = async (text: string, handles: readonly string[] = [], preview?: PromptPreview) => {
-    await outbox.submit(taskId ?? null, text, handles, explicitModel, todo, preview, !taskId && !isRestrictedCloud() ? selectedExecutor : undefined)
-    if (!taskId && !todo) { selectModel(''); setModelError(''); setSelectedExecutor('') }
+    await outbox.submit(taskId ?? null, text, handles, explicitModel, todo, preview, !taskId && !isRestrictedCloud() ? selectedExecutor : undefined, !taskId && !isRestrictedCloud() ? selectedTemplate : undefined)
+    if (!taskId && !todo) { selectModel(''); setModelError(''); setSelectedExecutor(''); setSelectedTemplate('') }
   }
 
   const close = useCallback(() => {
@@ -238,6 +239,9 @@ export function OrcaChatHost({
         composer={{ drafts: todo?.drafts ?? drafts, todo, connected: state.connected, choice, transport, scope, onReconnect, turnId: active?.turn_id,
           priority: selectedItem ? undefined : priority,
           executorControl: !selectedItem && !isRestrictedCloud() ? <AgentAssignPicker value={selectedExecutor} readyAgents={readyAgents} disabled={!state.connected} onChange={setSelectedExecutor} /> : undefined,
+          templateControl: !selectedItem && !isRestrictedCloud() && workerTemplates.length > 0 ? <TemplateAssignPicker value={selectedTemplate} templates={workerTemplates} disabled={!state.connected} onChange={setSelectedTemplate} /> : undefined,
+          workerTemplates: !selectedItem && !isRestrictedCloud() ? workerTemplates : undefined,
+          onSelectTemplate: !selectedItem && !isRestrictedCloud() ? setSelectedTemplate : undefined,
         }}
         title={title}
         memoryKey={selectedItem ? `task:${selectedItem.id}` : 'global'}

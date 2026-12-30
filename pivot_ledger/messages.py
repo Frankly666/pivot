@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import re
 import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from pivot_ledger.redact import redact_payload, redact_text
 from pivot_ledger.types import LedgerError, MessageView, canonical_json, sha256_text, utcnow, validate_priority
 from pivot_ledger.views import msg_to_view
 from pivot_ledger.repo_pin import valid_pin
+from pivot_ledger.worker_templates import TEMPLATE_SLUG_PATTERN
 def _ensure(condition, code, message, status=422):
     if not condition:
         raise LedgerError(code, message, status=status)
@@ -29,7 +31,7 @@ class ClaimedTurn:
     version: int
 def request_hash( text: str, task_ref: str | None, attachments: list[dict[str, Any]], worker_model=None,
     priority: int | None = None, project_key: str | None = None, daily_mode: str | None = None, model: str | None = None,
-    worker_executor: str | None = None, ) -> str:
+    worker_executor: str | None = None, worker_template: str | None = None, ) -> str:
     if priority is not None:
         payload = [text, task_ref, attachments, worker_model, priority]
     elif worker_model is not None:
@@ -44,6 +46,8 @@ def request_hash( text: str, task_ref: str | None, attachments: list[dict[str, A
         payload = {'request': sha256_text(canonical_json(payload)), 'daily_mode': daily_mode}
     if worker_executor is not None:
         payload = {'request': sha256_text(canonical_json(payload)), 'worker_executor': worker_executor}
+    if worker_template is not None:
+        payload = {'request': sha256_text(canonical_json(payload)), 'worker_template': worker_template}
     return sha256_text(canonical_json(payload))
 def _receipt(message: S.Message, duplicate: bool) -> dict[str, Any]:
     return { 'message_id': message.id, 'session_id': message.session_id, 'client_message_id': message.client_message_id, 'turn_id': message.turn_id,
@@ -67,9 +71,23 @@ def _validate_daily_mode(session_id: str, daily_mode: str | None) -> None:
     _ensure(daily_mode is None or (daily_mode in ('codex', 'chat', 'plan', 'agent') and session_id.startswith('daily:')), 'invalid_daily_mode', '对话模式仅适用于日常对话。')
 def _model_blocks(model: str | None, model_override: str | None) -> list[dict[str, Any]]:
     return [] if not model else [{'kind': 'model', 'id': model, **({'override': True} if model_override is not None else {})}]
+def _worker_blocks(db, worker_model, worker_executor, worker_template, priority):
+    pref = db.get(S.Setting, ('preference', 'model.worker'))
+    chosen = worker_model if worker_model is not None else pref.value.get('value') if pref else ''
+    blocks = [{'kind': 'worker_model', 'id': chosen or ''}]
+    if chosen and worker_model is None:
+        blocks[0]['inherited'] = True
+    if worker_executor:
+        blocks.append({'kind': 'worker_executor', 'id': worker_executor})
+    if worker_template:
+        blocks.append({'kind': 'worker_template', 'slug': worker_template})
+    if priority is not None:
+        blocks.append({'kind': 'priority', 'value': priority})
+    return blocks
+
 def accept_message( db: Session, session_id: str, client_id: str, text: str, *, channel: str, peer_id: str | None, task_ref: str | None,
     attachments: list[dict[str, Any]] | None, model: str | None = None, model_override: str | None = None, worker_model=None, worker_executor: str | None = None, priority: int | None = None,
-    project_key: str | None = None, repo_pin=None, check_owner: Callable[[], None] | None = None,
+    project_key: str | None = None, repo_pin=None, worker_template: str | None = None, check_owner: Callable[[], None] | None = None,
     allowed_media_types: Collection[str] | None = None, daily_mode: str | None = None, ) -> AcceptedMessage:
     lock_scope(db, session_id, task_ref)
     if check_owner is not None:
@@ -78,6 +96,10 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
     if priority is not None:
         validate_priority(priority)
         _ensure(not session_id.startswith('daily:') and task_ref is None, 'priority_scope', '仅可为本轮新建任务指定优先级。')
+    if worker_template is not None:
+        _ensure(isinstance(worker_template, str) and re.fullmatch(TEMPLATE_SLUG_PATTERN, worker_template),
+                'invalid_template', 'Worker 模板标识无效。')
+        _ensure(not task_ref and not session_id.startswith('daily:'), 'template_scope', '仅可为本轮新建任务指定 Worker 模板。')
     if worker_executor is not None:
         _ensure(not session_id.startswith('daily:'), 'daily_only', '日常对话不可派单')
         _ensure(task_ref is None, 'executor_scope', '仅可为本轮新建任务指定执行 Agent。')
@@ -86,7 +108,7 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
     _ensure(clean.strip() or attachments, 'empty_message', '请输入指令或添加资料。')
     clean, refs = (clean.strip(), redact_payload(attachments or [], field='message.attachments'))
     _ensure(len(refs) <= 4 and not any(set(ref) != {'handle'} or not isinstance(ref.get('handle'), str) for ref in refs), 'invalid_attachments', '附件引用格式或数量无效。')
-    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode, model=model_override, worker_executor=worker_executor)
+    digest = request_hash(clean, task_ref, refs, worker_model, priority, project_key, daily_mode, model=model_override, worker_executor=worker_executor, worker_template=worker_template)
     found = _existing(db, session_id, client_id, digest, check_owner=check_owner)
     if found:
         return found
@@ -107,13 +129,7 @@ def accept_message( db: Session, session_id: str, client_id: str, text: str, *, 
     if daily_mode in ('codex', 'plan', 'agent'):
         blocks.append({'kind': 'daily_mode', 'mode': daily_mode})
     if not task_ref and (not session_id.startswith('daily:')):
-        pref = db.get(S.Setting, ('preference', 'model.worker'))
-        chosen = worker_model if worker_model is not None else pref.value.get('value') if pref else ''
-        blocks.append({'kind': 'worker_model', 'id': chosen or ''})
-        if worker_executor:
-            blocks.append({'kind': 'worker_executor', 'id': worker_executor})
-        if priority is not None:
-            blocks.append({'kind': 'priority', 'value': priority})
+        blocks.extend(_worker_blocks(db, worker_model, worker_executor, worker_template, priority))
     if project_key is not None:
         blocks.append({'kind': 'repo_pin', 'repo': dict(repo_pin)})
     message = S.Message( id=mid, task_id=task_ref, session_id=session_id, channel=channel, client_message_id=client_id, role='user', text=clean, blocks=blocks,

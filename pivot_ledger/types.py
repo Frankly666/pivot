@@ -119,6 +119,10 @@ class TaskSpec:
     attachments: tuple[dict[str, Any], ...] = ()
     repo_pin: dict[str, str] | None = None
     text_review: bool = False
+    template: str | None = None
+    explicit_executor: bool = False
+    explicit_model: bool = False
+    explicit_template: bool = False
 
 
 class ArtifactItem(BaseModel):

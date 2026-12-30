@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import anthropic
 import httpx
@@ -180,7 +180,7 @@ async def test_turn_runner_only_commits_completed_decisions(monkeypatch, mode, c
             yield StreamEvent(kind="error", error="APITimeoutError" if mode == "timeout-then-ok" else mode)
 
     store = NS(
-        readonly=lambda: nullcontext(NS(get=lambda *_: None)),
+        readonly=partial(nullcontext, NS(get=Mock(return_value=None), scalars=Mock(return_value=[]))),
         commit_turn=commit,
         project=lambda *_args, **_kw: NS(),
         claim_turn=lambda *_: NS(message=msg, batch=[], version=0, attempt=1),
@@ -200,7 +200,7 @@ async def test_turn_runner_only_commits_completed_decisions(monkeypatch, mode, c
         store,
         plugins,
         bus,
-        NS(root_dir=Path.cwd(), use_fake_router=mode == "fake-eof", attachments_dir=None),
+        NS(root_dir=Path.cwd(), router_model=None, use_fake_router=mode == "fake-eof", attachments_dir=None),
         stream_fn=stream,
         catalog=NS(),
     )

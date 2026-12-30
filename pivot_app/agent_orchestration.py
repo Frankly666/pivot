@@ -189,7 +189,9 @@ def _normalize_priority(raw: Any) -> list[str]:
 
 
 def read_routing_policy(ledger: Ledger) -> dict[str, Any]:
-    raw = ledger.get_setting(ROUTING_NS, ROUTING_KEY) or {}
+    with ledger.readonly() as db:
+        row = db.get(S.Setting, (ROUTING_NS, ROUTING_KEY))
+        raw = row.value if row else {}
     default_exec = raw.get("default_executor")
     if not isinstance(default_exec, str) or default_exec not in ALL_EXECUTOR_IDS:
         default_exec = None
@@ -273,7 +275,9 @@ def resolve_dispatch_executor(
         chosen = next((cid for cid in routing["priority"] if eligible(cid)), None)
     chosen = chosen or plugin_executor
 
-    prof = prof_for(chosen)
+    prof = profiles.get(chosen)
+    if prof is None:
+        return chosen, None, None
     cur_cat = getattr(catalog, "current", None)
     verified = [m.id for m in cur_cat.models] if cur_cat is not None and getattr(cur_cat, "state", None) == "verified" else []
     model = resolve_live_model(prof.get("model"), verified, role="smart", executor_id=chosen)

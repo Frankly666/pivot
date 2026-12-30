@@ -82,7 +82,7 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
       busy: !!owned && !owned.error,
     },
     submit: async (task: string | null, text: string, handles: readonly string[], model?: string,
-      todo?: { prepare(): string; priority?: TaskPriority }, preview?: PromptPreview, executor?: string) => {
+      todo?: { prepare(): string; priority?: TaskPriority }, preview?: PromptPreview, executor?: string, template?: string) => {
       if (!connected) throw new Error('连接中断，草稿保留')
       // An automatic To Do selection means omit priority, never inherit the
       // ordinary draft's one-shot choice or consume it on this request's ACK.
@@ -93,6 +93,7 @@ export function useChatOutbox(messages: readonly MessageDto[], transport: Kernel
         ...request,
         ...(!task && model !== undefined ? { worker_model: model } : {}),
         ...(!task && executor ? { worker_executor: executor } : {}),
+        ...(!task && template ? { worker_template: template } : {}),
       }, preview)
     },
     render(task: string | null) {

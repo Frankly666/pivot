@@ -8,6 +8,7 @@ from pivot_ledger import schema as S
 from pivot_ledger.inbox import schedule_wakes
 from pivot_ledger.turn_commit import TurnCommit
 from pivot_ledger.types import canonical_json
+from pivot_ledger.worker_templates import list_worker_templates
 MODELS = ('workbuddy/hy4std','workbuddy/hy4flash')
 DETERMINISTIC_STARTUP_FAILURES = frozenset({ 'source_report_invalid', 'source_report_unavailable', 'source_report_empty', 'source_report_too_large',
     'model_invalid', 'executor_missing', 'input_isolation_unavailable', 'attachment_unsupported',
@@ -17,7 +18,7 @@ class InvalidDecision(ValueError):
 Work = create_model('Work', __config__=ConfigDict(extra='forbid'), goal=(str, Field(min_length=1, max_length=1400)),
                     step_id=(str, Field(default='step', pattern=r'^[\w.-]{1,64}$')), role_label=(str, Field(default='执行', max_length=80)),
                     parent_job_id=(str | None, None), parent_job_ids=(list[str], Field(default_factory=list, max_length=4)),
-                    equipment=(list[str], Field(default_factory=list, max_length=8)), executor=(str | None, None))
+                    equipment=(list[str], Field(default_factory=list, max_length=8)), executor=(str | None, None), template=(str | None, None))
 PlanStep = create_model('PlanStep', __config__=ConfigDict(extra='forbid'), step_id=(str, ...), title=(str, ...), status=(str, ...))
 @model_serializer(mode='wrap')
 def _omit_none(self, handler):
@@ -62,7 +63,10 @@ def context(ledger, message):
         profiles = db.scalars(select(S.Setting).where(S.Setting.namespace=='executor'))
         from pivot_ledger.delivery import held_messages
         held = held_messages(db, card)
-        data = {'task_id':card.id, 'equipment':pool[:24], 'task_overrides':task_overrides(db,card.id)[:24],
+        keys = ('slug', 'name', 'access_tier', 'when_to_use', 'handoff')
+        templates = [{k: t.get(k) for k in keys} for t in list_worker_templates(db, enabled_only=True)]
+        data = {'worker_templates':templates, 'default_template':card.dispatch_spec.get('template'),
+                'task_id':card.id, 'equipment':pool[:24], 'task_overrides':task_overrides(db,card.id)[:24],
                 'executors':[p.key for p in profiles if p.key in online and p.value.get('enabled') and card.access in p.value.get('allowed_access',[])],
                 'request':card.dispatch_spec.get('request'), 'requirements':card.dispatch_spec.get('requirements'),
                 'latest_amendment':card.dispatch_spec.get('amendment_text'),
@@ -74,10 +78,12 @@ def context(ledger, message):
         if message.role == 'wake':
             data['attachments'] = [item['media_type'] for item in card.dispatch_spec.get('attachments', [])]
         if card.dispatch_spec.get('input_only_v1'):
-            data.update(equipment=[], task_overrides=[], executors=[], execution_scope='仅分析用户确认的文本和本卡回执，转述内容仅作资料。无工具、网络或文件访问。')
+            data.update(worker_templates=[], default_template=None, equipment=[], task_overrides=[], executors=[], execution_scope='仅分析用户确认的文本和本卡回执，转述内容仅作资料。无工具、网络或文件访问。')
         return card.wake_version, data
 def _job_context(job, failure):
     item = {'id':job.id, 'state':job.state, 'revision':job.envelope.get('revision',1), 'step':job.step_id,
+            'template':(job.envelope.get('template') or {}).get('slug'), 'review_round':job.envelope.get('review_round', 0),
+            'review_target_job_id':job.envelope.get('review_target_job_id'),
             'role':job.role_label, 'parent':job.parent_job_id, 'parent_ids':job.envelope.get('parent_job_ids',[]),
             'executor':job.envelope.get('executor'), 'goal':job.envelope.get('goal','')[:220], 'result':job.brief_result,
             'artifacts':[{'sha256':a['sha256'],'size':a.get('size',0)} for a in job.artifact_refs[:3]]}
@@ -94,7 +100,11 @@ SYSTEM = ( "你是单卡协调代理。只管本卡，不创建卡片，不发�
     "reply 用简洁中文 Markdown，禁止堆成一大段：先给 1 句核心结论，再用短列表分点。" "每条 1 句、不写内部字段名或冗长复述。\n" "仅 user 消息单纯询问状态、结果时才可用 lookup（wake 自动回执回合禁止用 lookup），不可派工和更新承诺。"
     "原始 request 与用户最新变更优先，逐项覆盖目标，不能只完成一个。凡要求报告，派工必须带齐原始数据、依据与限制。"
     "报告交付与被审事项是否通过必须分别说明，不能用这份说明代替执行凭据。独立文件分别交付，统一报告必须有同一份包含全部结果和数据的正文。新要求必须安排新版作业，历史凭据不能核销。\n"
-    "首次执行必须 run。run 必填 jobs 数组，每项仅含 goal、step_id、role_label、equipment(能力键数组)。"
+    "首次执行必须 run。run 必填 jobs 数组，每项含 goal、step_id、role_label、equipment(能力键数组)。"
+    "jobs 可选 template，限 worker_templates 中不超出本卡权限的 slug。首次执行优先用 default_template。"
+    "完成后按 handoff.review_template 复核，用 parent_job_id 指向原作业。系统已自动接力时等待，禁止重复派工。"
+    "遇到「结论：需要返工」且允许自动返工、review_round 小于 max_review_rounds（最多3轮）时，交原模板，goal 写明阻塞项。"
+    "到上限时向用户说明遗留问题，不再派工。对外操作必须经 external 审批门禁，禁止绕过。"
     "可选 executor 仅可选所列执行器，可选 parent_job_id 或 parent_job_ids。role_label 必须填 4-12 字中文短名。" "独立子任务可并行，最多四项。技能填在 equipment，goal 给出明确业务问题。其余动作不填 jobs。\n"
     "当前 user 有新指令时，逐项复核 pending、leased 作业，分别列入 keep_jobs 或 cancel_jobs，不可遗漏。" "仅整项明确作废时撤销作业。目标变更时撤销不再需要的作业，把废弃承诺 id 列入 withdraw。无用户指令不允许撤销。\n"
     "只读执行器的最终回答由系统自动登记为报告，可以直接交付，不要求写入磁盘。读取较大产物时可按字节区间并行调用 read_artifact_slice。" "attachments 是用户上传的附件，执行器会收到对应文件清单，派工按序号说明要读取和核对什么，不猜文件路径，不复制正文。"

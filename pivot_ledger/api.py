@@ -98,7 +98,7 @@ class Ledger(WorkerDirectory, LedgerMaintenanceMixin):
         channel: str, peer_id: str | None = None, task_ref: str | None = None,
         attachments: list[dict[str, Any]] | None = None, model: str | None = None,
         model_override: str | None = None, worker_model=None, worker_executor: str | None = None, priority: int | None = None,
-        project_key: str | None = None, repo_pin=None,
+        project_key: str | None = None, repo_pin=None, worker_template: str | None = None,
         check_owner: Callable[[], None] | None = None,
         allowed_media_types: Collection[str] | None = None,
         daily_mode: str | None = None,
@@ -110,7 +110,7 @@ class Ledger(WorkerDirectory, LedgerMaintenanceMixin):
                     db, session_id, client_message_id, text_body, channel=channel,
                     peer_id=peer_id, task_ref=task_ref, attachments=attachments,
                     model=model, model_override=model_override, worker_model=worker_model, worker_executor=worker_executor,
-                    priority=priority, project_key=project_key, repo_pin=repo_pin,
+                    priority=priority, project_key=project_key, repo_pin=repo_pin, worker_template=worker_template,
                     check_owner=check_owner, allowed_media_types=allowed_media_types,
                     daily_mode=daily_mode,
                 )
@@ -120,7 +120,7 @@ class Ledger(WorkerDirectory, LedgerMaintenanceMixin):
                 if check_owner is not None:
                     check_owner()
                 clean = redact_text(text_body, field='message.text').strip()
-                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key, daily_mode, model=model_override, worker_executor=worker_executor)
+                digest = request_hash(clean, task_ref, attachments or [], worker_model, priority, project_key, daily_mode, model=model_override, worker_executor=worker_executor, worker_template=worker_template)
                 found = db.scalars(
                     select(S.Message).where(
                         S.Message.session_id == session_id,
@@ -138,7 +138,7 @@ class Ledger(WorkerDirectory, LedgerMaintenanceMixin):
         channel: str, peer_id: str | None = None, task_ref: str | None = None,
         attachments: list[dict[str, Any]] | None = None, model: str | None = None,
         model_override: str | None = None, worker_model=None, worker_executor: str | None = None, priority: int | None = None,
-        project_key: str | None = None, repo_pin=None,
+        project_key: str | None = None, repo_pin=None, worker_template: str | None = None,
         check_owner: Callable[[], None] | None = None,
         allowed_media_types: Collection[str] | None = None,
     ) -> MessageView:
@@ -146,7 +146,7 @@ class Ledger(WorkerDirectory, LedgerMaintenanceMixin):
             session_id, client_message_id, text_body, channel=channel, peer_id=peer_id,
             task_ref=task_ref, attachments=attachments, model=model,
             model_override=model_override, worker_model=worker_model, worker_executor=worker_executor, priority=priority,
-            project_key=project_key, repo_pin=repo_pin, check_owner=check_owner,
+            project_key=project_key, repo_pin=repo_pin, worker_template=worker_template, check_owner=check_owner,
             allowed_media_types=allowed_media_types,
         ).view
     def register_attachment(self, session_id: str, handle: str, *, check_owner: Callable[[], None] | None=None, **meta: Any) -> None:

@@ -8,19 +8,24 @@ import { readSharedGlobalDraft, subscribeGlobalSeed, subscribeSharedGlobalDraft,
 import type { ConsoleState } from '../../lib/store'
 import type { BoardTodos } from './useBoardTodos'
 import type { WorkItemDto } from '../../contracts/api'
+import type { WorkerTemplateDto } from '../../contracts/workerTemplates'
+import type { KernelTransport } from '../../lib/transport'
 import type { WorkerChoice } from './WorkerModel'
 
-export function useGlobalChatModel({ state, selectedItem, savePreference, todos }: {
+export function useGlobalChatModel({ state, selectedItem, savePreference, todos, transport }: {
   readonly state: ConsoleState
   readonly selectedItem: WorkItemDto | null
   readonly savePreference?: (key: string, value: string | null) => Promise<void>
   readonly todos?: BoardTodos
+  readonly transport?: KernelTransport
 }) {
   const [drafts] = useState(createChatDrafts)
   const [saving, setSaving] = useState(false)
   const [globalModel, setGlobalModel] = useState('')
   const [globalError, setGlobalError] = useState('')
   const [selectedExecutor, setSelectedExecutor] = useState('')
+  const [selectedTemplate, setSelectedTemplate] = useState('')
+  const [workerTemplates, setWorkerTemplates] = useState<readonly WorkerTemplateDto[]>([])
   const mounted = useRef(true)
   const todo = !selectedItem ? todos?.composer : undefined
   const selectedModel = todo?.model ?? globalModel
@@ -51,6 +56,16 @@ export function useGlobalChatModel({ state, selectedItem, savePreference, todos 
   } : undefined
   useEffect(() => () => { mounted.current = false }, [])
   useEffect(() => {
+    if (isRestrictedCloud() || selectedItem || !state.connected || !transport || typeof transport.workerTemplates !== 'function') return
+    const controller = new AbortController()
+    void transport.workerTemplates(true, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted && Array.isArray(rows)) setWorkerTemplates(rows)
+      })
+      .catch(() => { /* Keep composer usable when template catalog is temporarily unavailable. */ })
+    return () => controller.abort()
+  }, [transport, selectedItem, state.connected, state.workers])
+  useEffect(() => {
     const initialShared = readSharedGlobalDraft()
     if (initialShared && !drafts.read('global').text) drafts.update('global', { text: initialShared })
     const unsubShared = subscribeSharedGlobalDraft(text => {
@@ -68,5 +83,5 @@ export function useGlobalChatModel({ state, selectedItem, savePreference, todos 
     if (initial) append(initial)
     return subscribeGlobalSeed(append)
   }, [drafts, todos?.composer])
-  return { drafts, saving, todo, selectedExecutor, setSelectedExecutor, selectedModel, explicitModel, readyAgents, choice, selectModel, setModelError }
+  return { drafts, saving, todo, selectedExecutor, setSelectedExecutor, selectedTemplate, setSelectedTemplate, workerTemplates, selectedModel, explicitModel, readyAgents, choice, selectModel, setModelError }
 }

@@ -92,17 +92,17 @@ class _SourceRoute(APIRoute):
 def _register_source_routes(router: APIRouter, ledger: Any, plugins: Any, settings: Any, bus: Any) -> None:
     routes = APIRouter(prefix="/marketplace", route_class=_SourceRoute)
 
-    @routes.post("/sources")
+    @routes.post("/sources", response_model=dict[str, Any])
     def post_marketplace_source(req: MarketplaceSourceReq) -> dict[str, Any]:
         _require_workbench(settings)
         return _call_ledger(add_source, ledger, settings, **req.model_dump())
 
-    @routes.delete("/sources/{source_id}")
+    @routes.delete("/sources/{source_id}", response_model=dict[str, Any])
     def delete_marketplace_source(source_id: str) -> dict[str, Any]:
         _require_workbench(settings)
         return {"id": source_id, "deleted": _call_ledger(delete_source, ledger, source_id, settings)}
 
-    @routes.put("/sources/{source_id}/token")
+    @routes.put("/sources/{source_id}/token", response_model=dict[str, Any])
     def put_marketplace_token(source_id: str, req: MarketplaceTokenReq) -> dict[str, Any]:
         _require_workbench(settings)
         src = next((s for s in list_sources(ledger) if s.get("id") == source_id), None)
@@ -114,13 +114,13 @@ def _register_source_routes(router: APIRouter, ledger: Any, plugins: Any, settin
         saved = _call_ledger(set_source_token, settings, source_id, req.publish_token)
         return {"id": source_id, "can_publish": saved}
 
-    @routes.post("/publish")
+    @routes.post("/publish", response_model=dict[str, Any])
     def post_marketplace_publish(req: MarketplacePublishReq) -> dict[str, Any]:
         _require_workbench(settings)
         return _call_ledger(publish_to_source, ledger, plugins, settings, **req.model_dump(),
                             bus=bus, invalidate_cache=invalidate_source_cache)
 
-    @routes.delete("/published/{source_id}/{kind}/{slug}")
+    @routes.delete("/published/{source_id}/{kind}/{slug}", response_model=dict[str, Any])
     def delete_marketplace_published(source_id: str, kind: Literal["skill", "mcp", "plugin"], slug: str) -> dict[str, Any]:
         _require_workbench(settings)
         return _call_ledger(unpublish_from_source, ledger, settings, source_id=source_id, kind=kind,
@@ -130,12 +130,12 @@ def _register_source_routes(router: APIRouter, ledger: Any, plugins: Any, settin
 
 
 def register_marketplace_routes(router: APIRouter, ledger: Any, plugins: Any, settings: Any, *, bus: Any = None) -> None:
-    @router.get("/marketplace")
+    @router.get("/marketplace", response_model=dict[str, Any])
     def get_marketplace(force_refresh: bool = False) -> dict[str, Any]:
         _require_workbench(settings)
         return _call_ledger(build_marketplace_snapshot, ledger, plugins, settings, force_refresh=force_refresh)
 
-    @router.post("/marketplace/install")
+    @router.post("/marketplace/install", response_model=dict[str, Any])
     def post_marketplace_install(req: MarketplaceInstallReq) -> dict[str, Any]:
         _require_workbench(settings)
         result = _call_ledger(
@@ -154,17 +154,17 @@ def register_marketplace_routes(router: APIRouter, ledger: Any, plugins: Any, se
 
     _register_source_routes(router, ledger, plugins, settings, bus)
 
-    @router.delete("/marketplace/plugins/{slug}")
+    @router.delete("/marketplace/plugins/{slug}", response_model=dict[str, Any])
     def delete_marketplace_plugin(slug: str) -> dict[str, Any]:
         _require_workbench(settings)
         return _call_ledger(uninstall_marketplace_plugin, ledger, plugins, settings, slug=slug, bus=bus)
 
-    @router.put("/marketplace/policy")
+    @router.put("/marketplace/policy", response_model=dict[str, Any])
     def put_marketplace_policy(req: MarketplacePolicyReq) -> dict[str, Any]:
         _require_workbench(settings)
         return {"update_policy": set_update_policy(ledger, req.update_policy)}
 
-    @router.get("/mcp/tools")
+    @router.get("/mcp/tools", response_model=list[dict[str, Any]])
     async def get_mcp_tools(force_refresh: bool = False) -> list[dict[str, Any]]:
         _require_workbench(settings)
         return await list_enabled_mcp_servers(ledger, force=force_refresh)

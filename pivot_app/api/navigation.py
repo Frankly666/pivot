@@ -25,12 +25,12 @@ def register_navigation(router: APIRouter, ledger: Ledger, settings: AppSettings
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Cookie"
         return hmac.digest(settings.terminal_cookie.encode(), b"pivot/navigation/v1", "sha256").hex()
-    @router.get("/navigation")
+    @router.get("/navigation", response_model=NavigationOrder)
     def get_navigation(key: str = Depends(owner)) -> NavigationOrder:
         with ledger.readonly() as db:
             row = db.get(S.Setting, ("navigation", key))
             return NavigationOrder(**row.value) if row else NavigationOrder(revision=0, order=[])
-    @router.put("/navigation")
+    @router.put("/navigation", response_model=NavigationOrder)
     def set_navigation(body: NavigationOrder, key: str = Depends(owner)) -> NavigationOrder:
         with ledger._tx() as db:
             db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key})

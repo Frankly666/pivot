@@ -3,13 +3,11 @@ import asyncio, hashlib, json, logging, time, uuid
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
-from pivot_app.api.capability_routes import _library
-from pivot_app.api.executors import _profile_payload, detect_local
-from pivot_app.capabilities import catalog as builtin_catalog
+from pivot_app.api.capability_routes import _library, _read as _read_capability
+from pivot_app.api.executors import ProfileReq, _mint_local_enrollment, _profile_payload, detect_local
+from pivot_app.capabilities import CapabilityStore, catalog as builtin_catalog, install as install_capability
+from pivot_app.daily_worker_templates import apply_upsert_worker_template, plan_upsert_worker_template, snapshot_worker_templates
 from pivot_app import onboarding
-from pivot_app.api.capability_routes import _read as _read_capability
-from pivot_app.api.executors import ProfileReq, _mint_local_enrollment
-from pivot_app.capabilities import CapabilityStore, install as install_capability
 from pivot_app.executor_catalog import ACP_EXECUTORS, ALL_EXECUTOR_IDS, DEFAULT_EXECUTORS
 from pivot_app.local_worker import require_control_host
 from pivot_app.model_catalog import is_gateway_model_id
@@ -27,13 +25,13 @@ from pivot_loop import Tool, ToolCtx, ToolResult, run_turn
 PLAN_SYSTEM = "你是 Pivot 对话配置助手（规划模式）。先调用 inspect_pivot_config 查看真实配置，再给出简洁、可执行的 Markdown 方案。规划模式只读分析，不生成变更卡片，也不要声称已修改配置或派发任务。"
 AGENT_SYSTEM = ( "你是 Pivot 对话配置助手（Agent 配置模式）。1. 先调用 inspect_pivot_config 查看真实状态，绝不猜测。" "2. 用户希望修改配置时，调用 propose_config_change 生成变更确认卡；调用后不会生效，用户点击「应用变更」才生效。"
     "3. 回答简洁清晰，不声称变更已生效或已派发任务。缺少必要信息时先提问或列出可选值。" "4. 面向用户说明时使用自然中文，禁止输出 enabled=true、local_detection.*.adapter=false 等内部字段名或英文键名。" )
-_TRACE_LABELS = {"models": "主脑模型与调度", "executors": "可用工具与本机检测", "workers": "已连接设备", "capabilities": "能力库与内置技能"}
+_TRACE_LABELS = {"models": "主脑模型与调度", "executors": "可用工具与本机检测", "workers": "已连接设备", "capabilities": "能力库与内置技能", "worker_templates": "Worker 模板预设"}
 _ACTION_LABELS = { "set_main_model": "切换主脑模型", "update_executor_profile": "更新执行器配置", "set_runtime_paused": "调整后台调度状态", "toggle_capability": "调整能力开关",
-    "add_builtin_skill": "添加内置技能", "setup_local_worker": "接入本机只读工作机", }
+    "add_builtin_skill": "添加内置技能", "setup_local_worker": "接入本机只读工作机", "upsert_worker_template": "创建或更新 Worker 模板", }
 _LOG = logging.getLogger(__name__)
 class InspectInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    focus: Literal["all", "models", "executors", "workers", "capabilities"] = "all"
+    focus: Literal["all", "models", "executors", "workers", "capabilities", "worker_templates"] = "all"
 def daily_mode_of(message) -> str:
     return next((block["mode"] for block in getattr(message, "blocks", None) or [] if isinstance(block, dict)
                  and block.get("kind") == "daily_mode" and block.get("mode") in ("codex", "plan", "agent")), "chat")
@@ -66,7 +64,7 @@ def _capabilities(ctx):
              "executors": list(rec.get("executors") or [])} for _, rec in rows[:40] ], "builtin_skills": [ {"slug": e["slug"], "name": e["name"],
              "installed": capability_key("skill", e["slug"]) in installed} for e in (builtin_catalog(ctx["plugins"]) if ctx["plugins"] else []) ], }
 def _config_snapshot(ctx: dict[str, Any], focus: str, *, include_acp: bool = False) -> dict[str, Any]:
-    builders = {"models": _models, "executors": lambda c: _executors(c, include_acp=include_acp), "workers": _workers, "capabilities": _capabilities}
+    builders = {"models": _models, "executors": lambda c: _executors(c, include_acp=include_acp), "workers": _workers, "capabilities": _capabilities, "worker_templates": snapshot_worker_templates}
     return {key: value for name, build in builders.items() if focus in ("all", name) for key, value in build(ctx).items()}
 def _build_transcript(ctx, message):
     from pivot_app.attachments import load_message_content
@@ -93,7 +91,7 @@ def _config_tools(ctx, mode, traces, proposals):
         input_model=InspectInput, handler=inspect, read_only=True, )]
     if mode == "agent":
         tools.append(Tool( name="propose_config_change", description=( "提交一条可由用户点击确认的配置变更卡片；调用后不会生效。支持 "
-                "set_main_model、update_executor_profile、set_runtime_paused、toggle_capability、" "add_builtin_skill、setup_local_worker。" ),
+                "set_main_model、update_executor_profile、set_runtime_paused、toggle_capability、" "add_builtin_skill、setup_local_worker、upsert_worker_template。" ),
             input_model=ProposeInput, handler=propose, read_only=True, ))
     return tools
 def _tool_status_label(tool_name, tool_input, *, done=False, failed=False):
@@ -193,6 +191,7 @@ def _write_proposal(ledger, bus, sid: str, proposal_id: str, update):
         view = msg_to_view(row)
     bus.publish("message", {"message": view.model_dump(mode="json")}, session_id=sid, channel="web")
     if updated["status"] == "applied" and updated["action"] == "set_runtime_paused": bus.publish("runtime", {"paused": bool(updated["payload"].get("paused"))})
+    if updated["status"] == "applied" and updated["action"] == "upsert_worker_template": bus.publish("runtime", {"worker_templates_refresh": True}, session_id="user:primary", channel="web")
     return updated
 def _check_pending(block):
     if block.get("status") in {"applying", "uncertain"}: raise LedgerError("verification_pending", "变更正在执行或结果尚未确定，请核对实际配置。", status=409)
@@ -237,7 +236,7 @@ def _apply_once(ctx, sid, proposal_id, *, execute=None):
         } if block["action"] in {"setup_local_worker", "add_builtin_skill"} else perform(block, db)
     result = _write_proposal(ctx["ledger"], ctx["bus"], sid, proposal_id, claim)
     if result["status"] == "applying":
-        original, original_summary = dict(result), result.get("original_summary") or ""
+        original = dict(result)
         original["summary"] = original.pop("original_summary")
         final = perform(original)
         def finish(_db, current):
@@ -262,7 +261,8 @@ def _ledger_abort(condition: bool, code: str, message: str, status: int) -> None
         raise LedgerError(code, message, status=status)
 class ProposeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["set_main_model", "update_executor_profile", "set_runtime_paused", "toggle_capability", "add_builtin_skill", "setup_local_worker"]
+    action: Literal["set_main_model", "update_executor_profile", "set_runtime_paused", "toggle_capability", "add_builtin_skill", "setup_local_worker", "upsert_worker_template"]
+    template: dict[str, Any] | None = None
     model: str | None = Field(default=None, max_length=128)
     executor_class: str | None = Field(default=None, max_length=32)
     fallback_model: str | None = Field(default=None, max_length=128)
@@ -335,7 +335,7 @@ def _plan_worker(ctx, inp: ProposeInput):
     if not profile.get("enabled") or not is_gateway_model_id(profile.get("model")): return None, "Claude Code 档案未启用或模型未就绪，请先提议 update_executor_profile。"
     return ("接入本机只读工作机", [{"field": "工作机", "before": "按当前节点状态", "after": f"配置并启动 Claude Code（{profile['model']}）"}], {"executor_class": "claude-code"}), None
 _PLANNERS = { "set_main_model": _plan_model, "update_executor_profile": _plan_executor, "set_runtime_paused": _plan_paused,
-    "toggle_capability": _plan_capability, "add_builtin_skill": _plan_skill, "setup_local_worker": _plan_worker, }
+    "toggle_capability": _plan_capability, "add_builtin_skill": _plan_skill, "setup_local_worker": _plan_worker, "upsert_worker_template": plan_upsert_worker_template, }
 def build_proposal(ctx: dict[str, Any], inp: ProposeInput) -> tuple[dict[str, Any] | None, str | None]:
     planned, err = _PLANNERS[inp.action](ctx, inp)
     if err or planned is None:
@@ -389,7 +389,7 @@ def _apply_worker(ctx, _payload, _block):
     _ledger_abort(not result.get("ok"), "setup_failed", f"本机工作机配置未完成：{result.get('error') or result.get('stage')}", 409)
     return f"本机工作机已配置（{effective}），当前状态：{result.get('stage')}。"
 _APPLIERS = { "set_main_model": _apply_model, "update_executor_profile": _apply_executor, "set_runtime_paused": _apply_paused,
-    "toggle_capability": _apply_capability, "add_builtin_skill": _apply_skill, "setup_local_worker": _apply_worker, }
+    "toggle_capability": _apply_capability, "add_builtin_skill": _apply_skill, "setup_local_worker": _apply_worker, "upsert_worker_template": apply_upsert_worker_template, }
 def execute_proposal(ctx: dict[str, Any], block: dict[str, Any]) -> str:
     action, payload = str(block.get("action") or ""), dict(block.get("payload") or {})
     if proposal_digest(action, payload) != block.get("sha256"):

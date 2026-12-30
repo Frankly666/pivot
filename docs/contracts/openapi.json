@@ -895,6 +895,28 @@
             "title": "Superseded",
             "type": "boolean"
           },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          },
+          "template_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Slug"
+          },
           "thinking": {
             "anyOf": [
               {
@@ -2216,6 +2238,18 @@
               }
             ],
             "title": "Worker Model"
+          },
+          "worker_template": {
+            "anyOf": [
+              {
+                "pattern": "^([a-z][a-z0-9-]{1,39})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Template"
           }
         },
         "required": [
@@ -3732,6 +3766,419 @@
         "title": "WorkerPauseResult",
         "type": "object"
       },
+      "WorkerTemplateDeleteResult": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "deleted"
+        ],
+        "title": "WorkerTemplateDeleteResult",
+        "type": "object"
+      },
+      "WorkerTemplateHandoff": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_rework_on_findings": {
+            "default": true,
+            "title": "Auto Rework On Findings",
+            "type": "boolean"
+          },
+          "max_review_rounds": {
+            "default": 2,
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Max Review Rounds",
+            "type": "integer"
+          },
+          "review_template": {
+            "pattern": "^[a-z][a-z0-9-]{1,39}$",
+            "title": "Review Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_template"
+        ],
+        "title": "WorkerTemplateHandoff",
+        "type": "object"
+      },
+      "WorkerTemplatePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "inherit_global_auto_attach": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherit Global Auto Attach"
+          }
+        },
+        "title": "WorkerTemplatePatch",
+        "type": "object"
+      },
+      "WorkerTemplateReadiness": {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "missing_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Capabilities",
+            "type": "array"
+          },
+          "missing_env_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Env Keys",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "issues",
+          "missing_capabilities",
+          "missing_env_keys"
+        ],
+        "title": "WorkerTemplateReadiness",
+        "type": "object"
+      },
+      "WorkerTemplateView": {
+        "additionalProperties": false,
+        "properties": {
+          "access_tier": {
+            "default": "readonly",
+            "enum": [
+              "readonly",
+              "worktree",
+              "external"
+            ],
+            "title": "Access Tier",
+            "type": "string"
+          },
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "customized": {
+            "title": "Customized",
+            "type": "boolean"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "equipment": {
+            "items": {
+              "pattern": "^(skill|mcp|tool):[a-z][a-z0-9-]{1,39}$",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Equipment",
+            "type": "array"
+          },
+          "executor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerTemplateHandoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherit_global_auto_attach": {
+            "default": false,
+            "title": "Inherit Global Auto Attach",
+            "type": "boolean"
+          },
+          "instructions": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "instructions_sha256": {
+            "title": "Instructions Sha256",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/WorkerTemplateReadiness"
+          },
+          "slug": {
+            "pattern": "^[a-z][a-z0-9-]{1,39}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "timeout_s": {
+            "anyOf": [
+              {
+                "maximum": 7200.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout S"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "when_to_use": {
+            "default": "",
+            "maxLength": 300,
+            "title": "When To Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "instructions",
+          "builtin",
+          "customized",
+          "instructions_sha256",
+          "readiness"
+        ],
+        "title": "WorkerTemplateView",
+        "type": "object"
+      },
+      "WorkerTemplateWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "access_tier": {
+            "default": "readonly",
+            "enum": [
+              "readonly",
+              "worktree",
+              "external"
+            ],
+            "title": "Access Tier",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "equipment": {
+            "items": {
+              "pattern": "^(skill|mcp|tool):[a-z][a-z0-9-]{1,39}$",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Equipment",
+            "type": "array"
+          },
+          "executor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executor"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerTemplateHandoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inherit_global_auto_attach": {
+            "default": false,
+            "title": "Inherit Global Auto Attach",
+            "type": "boolean"
+          },
+          "instructions": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{1,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "timeout_s": {
+            "anyOf": [
+              {
+                "maximum": 7200.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout S"
+          },
+          "when_to_use": {
+            "default": "",
+            "maxLength": 300,
+            "title": "When To Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "title": "WorkerTemplateWrite",
+        "type": "object"
+      },
       "WorkerView": {
         "properties": {
           "capacity": {
@@ -4805,7 +5252,14 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response History Api V1 User Daily Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -5254,7 +5708,11 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Apply Config Proposal Api V1 User Daily  Thread  Proposals  Proposal Id  Apply Post",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -5330,7 +5788,11 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Dismiss Config Proposal Api V1 User Daily  Thread  Proposals  Proposal Id  Dismiss Post",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -5416,7 +5878,11 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Config Proposal Api V1 User Daily  Thread  Proposals  Proposal Id  Reconcile Post",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -5492,7 +5958,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TurnAbortResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -5608,7 +6076,14 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Detection Api V1 User Executor Detection Get",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -8573,7 +9048,16 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Read Api V1 User Tasks  Tid  Equipment Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -8647,7 +9131,16 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Write Api V1 User Tasks  Tid  Equipment Put",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -8793,7 +9286,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Hand Back Api V1 User Terminals  Terminal Id  Return Post",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"
@@ -8943,6 +9442,277 @@
           }
         },
         "summary": "Get Worker Package",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/worker-templates": {
+      "get": {
+        "operationId": "get_worker_templates_api_v1_user_worker_templates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "enabled_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Enabled Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkerTemplateView"
+                  },
+                  "title": "Response Get Worker Templates Api V1 User Worker Templates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Worker Templates",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/worker-templates/{slug}": {
+      "delete": {
+        "operationId": "delete_template_api_v1_user_worker_templates__slug__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{1,39}$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Command-Id",
+            "required": true,
+            "schema": {
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerTemplateDeleteResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Template",
+        "tags": [
+          "user"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_template_api_v1_user_worker_templates__slug__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{1,39}$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Command-Id",
+            "required": true,
+            "schema": {
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerTemplatePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerTemplateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Template",
+        "tags": [
+          "user"
+        ]
+      },
+      "put": {
+        "operationId": "put_template_api_v1_user_worker_templates__slug__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{1,39}$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Command-Id",
+            "required": true,
+            "schema": {
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerTemplateWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerTemplateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Template",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/api/v1/user/worker-templates/{slug}/reset": {
+      "post": {
+        "operationId": "reset_template_api_v1_user_worker_templates__slug__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{1,39}$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Command-Id",
+            "required": true,
+            "schema": {
+              "title": "X-Command-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerTemplateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Template",
         "tags": [
           "user"
         ]

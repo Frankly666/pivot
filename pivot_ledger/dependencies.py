@@ -99,7 +99,7 @@ def input_blocker(db, job) -> str | None:
     card = db.get(S.Task, job.task_id)
     local = [r for r in refs if r['task_id'] == card.id]
     if declared:
-        try: rows, expected = parents(db, card, job.envelope)
+        try: rows, expected = parents(db, card, job.envelope, automatic=bool(job.envelope.get('auto_handoff')))
         except _MissingOriginal as exc: return exc.blocker
         except ValueError: return _UNREADABLE
         if local != expected:
@@ -115,13 +115,13 @@ def input_blocker(db, job) -> str | None:
         if any(r not in available for r in refs if r['task_id'] == sid): return _UNREADABLE
     return None
 
-def parents(db, task, item):
+def parents(db, task, item, *, automatic=False):
     ids = list(dict.fromkeys(k for k in (item.get('parent_job_id'), *item.get('parent_job_ids', [])) if k))
     if not ids: return [], []
     valid, rows, refs = successful(db, task), [], []
     for position, key in enumerate(ids, 1):
         parent = valid.get(key)
-        if not parent or parent.envelope.get('hop', 0) >= 3: raise ValueError('无效接力来源')
+        if not parent or (not automatic and parent.envelope.get('hop', 0) >= 3): raise ValueError('无效接力来源')
         verified = reports(db, parent)
         if len(verified) != len(parent.artifact_refs) or len(ids) > 1 and not verified:
             if len(ids) == 1: raise ValueError('本卡接力原件缺失')

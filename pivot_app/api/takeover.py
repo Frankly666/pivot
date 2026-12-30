@@ -161,11 +161,11 @@ def register_takeover_routes(router: APIRouter, ledger: Ledger, settings: AppSet
             raise HTTPException(code, message)
         session, ticket = opened
         return _terminal_dto(session, ticket)
-    @router.post('/terminals/{terminal_id}/return')
+    @router.post('/terminals/{terminal_id}/return', response_model=dict[str, bool])
     async def hand_back(terminal_id: str, body: ReturnRequest, request: Request, sid: str = Depends(derive_session_id)):
         owner(request, settings)
         return await request_return(terminals, terminal_id, sid, body)
-    @router.delete("/terminals/{terminal_id}")
+    @router.delete("/terminals/{terminal_id}", response_model=dict[str, Any])
     def close_terminal(terminal_id: str, request: Request, sid: str = Depends(derive_session_id)) -> dict[str, Any]:
         owner(request, settings)
         sess = terminals.get(terminal_id)

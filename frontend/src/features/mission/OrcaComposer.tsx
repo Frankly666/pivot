@@ -1,6 +1,8 @@
 import { previewPrompt, type PromptPreview } from './PromptBubble'
 import { lazy, Suspense, useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSlashOptions } from './ComposerSlashMenu'
+import { getTemplateMentionOptions } from './ComposerTemplateMenu'
+import type { WorkerTemplateDto } from '../../contracts/workerTemplates'
 import { dailyImageAttachment, useComposerUpload } from './useComposerUpload'
 import { OrcaComposerField } from './OrcaComposerField'
 import type { ComposerControl } from './OrcaComposerToolbar'
@@ -29,6 +31,9 @@ export interface ComposerContext {
   todo?: { source: { id: string; project: string | null }; release(): void }
   priority?: PrioritySelection
   executorControl?: React.ReactNode
+  templateControl?: React.ReactNode
+  workerTemplates?: readonly WorkerTemplateDto[]
+  onSelectTemplate?: (slug: string) => void
   drafts: ReturnType<typeof createChatDrafts>
   connected: boolean
   turnId?: string | null
@@ -95,7 +100,11 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   const [slashDismissed, setSlashDismissed] = useState(false)
   const dailyCodex = !!composer?.daily && !isRestrictedCloud()
   const slashOptions = slashDismissed ? [] : getSlashOptions(draft, canPackage, canSchedule, dailyCodex)
+  const templateOptions = slashDismissed || slashOptions.length > 0 || !global || composer?.daily
+    ? []
+    : getTemplateMentionOptions(draft, composer?.workerTemplates)
   const activeSlash = slashOptions.length ? Math.min(slashIndex, slashOptions.length - 1) : 0
+  const activeTemplate = templateOptions.length ? Math.min(slashIndex, templateOptions.length - 1) : 0
   useEffect(() => { setSlashDismissed(false); setSlashIndex(0) }, [draft])
   const restoreFrame = useRef<number | null>(null)
   useEffect(() => { if (todo) textarea.current?.focus({ preventScroll: true }) }, [todo?.source.id])
@@ -211,11 +220,18 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
     setSlashDismissed(true)
     requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
   }
+  const selectTemplate = (tpl: WorkerTemplateDto) => {
+    composer?.onSelectTemplate?.(tpl.slug)
+    drafts.update(scope, { text: '', error: '' })
+    setSlashDismissed(true)
+    requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }))
+  }
   const left: readonly ComposerControl[] = composer ? [
     { id: 'attach', content: <button type="button" disabled={disabled || command !== null || intent !== null || isPrivate} aria-label="上传附件" title={imagesOnly ? '上传 PNG/JPEG 图片' : '上传图片或文档'}
       className="pivot-attach" onClick={() => fileRef.current?.click()}><Plus size={17} strokeWidth={1.75} /></button> },
     ...(composer.modeControl ? [{ id: 'mode', content: composer.modeControl }] : []),
     ...(priority ? [{ id: 'priority', content: <PriorityPicker automatic label="本次任务优先级" disabled={disabled} {...priority} /> }] : []),
+    ...(composer.templateControl ? [{ id: 'template', content: composer.templateControl, priority: 1 }] : []),
     ...(composer.executorControl ? [{ id: 'executor', content: composer.executorControl, priority: 1 }] : []),
   ] : []
   const right: readonly ComposerControl[] = composer?.conversationModelControl ? [
@@ -228,7 +244,8 @@ export function OrcaComposer({ onSend, working, onStop, seed, composer }: {
   ] : []
   return <OrcaComposerField
     composer={composer} state={state} draft={draft} disabled={Boolean(disabled)} slashOptions={slashOptions} activeSlash={activeSlash}
-    selectSlash={selectSlash} setSlashIndex={setSlashIndex} setSlashDismissed={setSlashDismissed} composing={composing} setNotice={setNotice}
+    selectSlash={selectSlash} templateOptions={templateOptions} activeTemplate={activeTemplate} selectTemplate={selectTemplate}
+    setSlashIndex={setSlashIndex} setSlashDismissed={setSlashDismissed} composing={composing} setNotice={setNotice}
     dragging={dragging} setDragging={setDragging} dragDepth={dragDepth} fileRef={fileRef} textarea={textarea} upload={upload} uploadFiles={uploadFiles}
     files={files} uploadingItems={uploadingItems} drafts={drafts} scope={scope} showOffline={showOffline} issue={issue} notice={notice}
     uploading={uploading} stopping={stopping} intent={intent} canSchedule={canSchedule} scheduleBlocked={scheduleBlocked} schedule={schedule}

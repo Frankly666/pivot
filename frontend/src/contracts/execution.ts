@@ -7,6 +7,8 @@ export interface TaskEventDto {
   readonly step_id?: string | null
   readonly branch_id?: string | null
   readonly role_label?: string | null
+  readonly template_slug?: string | null
+  readonly template_name?: string | null
   readonly job_id?: string | null
   readonly equipment?: readonly { kind: 'skill' | 'tool' | 'mcp'; slug: string }[]
   readonly tool_args?: Readonly<Record<string, unknown>>

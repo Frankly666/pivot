@@ -1,4 +1,4 @@
-"""Built-in read-only adapters for Codex, Pi, and Cursor CLI (stdlib only)."""
+"""Built-in adapters for Codex, Pi, and Cursor CLI (stdlib only)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,11 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+from urllib.parse import urlsplit
 
+from pivot_worker.skill_context import compose_goal_context
+from pivot_worker.workspace import collect_equipment_mcp, materialize_equipment_skills
 from pivot_worker.executors import ( DEFAULT_READONLY_MODEL, ExecutorCapabilities, ExecutorMeta, ParsedOutput, _as_object, _progress, _reasoning_output,
     _terminal, _terminate_proc, tool_progress, )
 
@@ -94,14 +97,60 @@ def _write_private_text(path: Path, text: str) -> None:
     path.chmod(0o600)
 
 
-def materialize_codex_config(config_root: Path, *, job_model: str | None = None, gateway: tuple[str, str] | None = None) -> dict[str, Any]:
+def _public_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme not in {'https', 'http'} or not parts.hostname or parts.username is not None or parts.query or parts.fragment:
+        raise ValueError('expected an HTTP endpoint without credentials or query parameters')
+    return url
+
+
+def _codex_server(name: str, server: dict[str, Any]) -> tuple[list[str], list[str]]:
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
+        raise ValueError('invalid MCP server name')
+    lines = ['', f'[mcp_servers.{name}]']
+    transport = server.get('type') or ('http' if server.get('url') else 'stdio')
+    keys = sorted(server.get('headers' if transport == 'http' else 'env') or {})
+    if any(not re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]{0,63}', key) for key in keys):
+        raise ValueError('invalid MCP environment key')
+    if transport == 'stdio':
+        command, args = server.get('command'), server.get('args') or []
+        if not isinstance(command, str) or not command or not isinstance(args, list):
+            raise ValueError('invalid MCP command')
+        for arg in [command, *args]:
+            if not isinstance(arg, str) or re.search(r'(?i)(?:token|password|secret|api[-_]?key|authorization)(?:[=: ]|$)|bearer\s', arg):
+                raise ValueError('MCP credentials must use environment variables')
+            if '://' in arg:
+                _public_url(arg)
+        lines.extend([f'command = {json.dumps(command, ensure_ascii=False)}',
+                      f'args = {json.dumps(args, ensure_ascii=False)}', f'env_vars = {json.dumps(keys)}'])
+    elif transport == 'http':
+        lines.append('url = ' + json.dumps(_public_url(server['url']), ensure_ascii=False))
+        if keys:
+            names = ', '.join(f'{key} = {json.dumps(key)}' for key in keys)
+            lines.append('env_http_headers = { ' + names + ' }')
+    else:
+        raise ValueError('invalid MCP transport')
+    return lines, keys
+
+
+def materialize_codex_config(
+    config_root: Path, *, job_model: str | None = None, gateway: tuple[str, str] | None = None,
+    equipment: list[dict[str, Any]] | None = None, skill_fetch: Callable[[dict[str, Any]], bytes] | None = None,
+) -> dict[str, Any]:
     config_root.mkdir(parents=True, exist_ok=True)
-    gateway_url = (gateway[0] if gateway else "http://127.0.0.1:3425").rstrip("/")
+    gateway_url = _public_url(gateway[0] if gateway else "http://127.0.0.1:3425").rstrip("/")
+    servers = collect_equipment_mcp(equipment or [])
+    skills = materialize_equipment_skills(config_root, equipment or [], skill_fetch)
+    env_keys = set()
     model = str(job_model or DEFAULT_READONLY_MODEL).strip() or DEFAULT_READONLY_MODEL
     text = "\n".join(( 'model_provider = "pivot"', f"model = {json.dumps(model)}", "", "[model_providers.pivot]", 'name = "Pivot Magpie"',
         f"base_url = {json.dumps(gateway_url + '/v1')}", 'wire_api = "responses"', 'env_key = "CODEX_API_KEY"', "requires_openai_auth = false", "", ))
+    for name in sorted(servers):
+        lines, keys = _codex_server(name, servers[name])
+        text += '\n'.join(lines) + '\n'
+        env_keys.update(keys)
     _write_private_text(config_root / "config.toml", text)
-    return {"servers": [], "mcp_env_keys": [], "skills": []}
+    return {"servers": sorted(servers), "mcp_env_keys": sorted(env_keys), "skills": skills}
 
 
 def materialize_pi_config(config_root: Path, *, job_model: str | None = None, gateway: tuple[str, str] | None = None) -> dict[str, Any]:
@@ -143,10 +192,14 @@ class CodexExecutor:
     def build_cmd(self, job: dict[str, Any], workspace: Path, *, config_dir: Path | None = None, plugin_dir: Path | None = None) -> list[str]:
         binary = self._binary or find_worker_cli("codex") or "codex"
         model = self.resolve_model(job.get("model"))
-        cmd = [binary, "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "-C", str(workspace)]
+        access = str(job.get('access') or 'readonly')
+        if access not in {'readonly', 'worktree'}:
+            raise ValueError(f'codex does not support access tier: {access}')
+        sandbox = 'workspace-write' if access == 'worktree' else 'read-only'
+        cmd = [binary, "exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "--ephemeral", "-C", str(workspace)]
         if model:
             cmd.extend(["-m", model])
-        cmd.append(_readonly_goal(job))
+        cmd.extend(['--', _readonly_goal(job) + compose_goal_context(job, config_dir)])
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
@@ -212,7 +265,7 @@ class PiExecutor:
             "--no-themes", "--no-context-files", "--no-approve", "--offline", ]
         if model:
             cmd.extend(["--provider", "pivot", "--model", model])
-        cmd.extend(["--", _readonly_goal(job)])
+        cmd.extend(["--", _readonly_goal(job) + compose_goal_context(job, config_dir)])
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:
@@ -284,7 +337,7 @@ class CursorExecutor:
         model = str(job.get("model") or "").strip()
         if model and "/" not in model:
             cmd.extend(["--model", model])
-        cmd.append(_readonly_goal(job))
+        cmd.append(_readonly_goal(job) + compose_goal_context(job, config_dir))
         return cmd
 
     def parse(self, lines: Iterator[str]) -> Iterator[ParsedOutput]:

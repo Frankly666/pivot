@@ -160,7 +160,7 @@ def _listing(db, settings, task_id, with_counts):
 def register_owner_git_evidence(router, ledger, settings):
     if not any(p.git_snapshot_paths for p in (settings.coding_projects or {}).values()):
         return
-    @router.get("/tasks/{task_id}/git-snapshots")
+    @router.get("/tasks/{task_id}/git-snapshots", response_model=dict[str, object])
     def snapshots(task_id: str, request: Request):
         private_web(request, settings)
         with ledger.readonly() as db:
@@ -172,7 +172,7 @@ def register_owner_git_evidence(router, ledger, settings):
             if counts is not None:
                 entry["line_counts"] = counts
         return JSONResponse({"snapshots": rows}, headers=_PRIVATE)
-    @router.get("/tasks/{task_id}/git-snapshots/{snapshot_id}/files/{file_id}")
+    @router.get("/tasks/{task_id}/git-snapshots/{snapshot_id}/files/{file_id}", response_model=dict[str, object])
     def file(task_id: str, snapshot_id: str, file_id: str, request: Request):
         private_web(request, settings)
         if re.fullmatch(DIGEST, file_id):

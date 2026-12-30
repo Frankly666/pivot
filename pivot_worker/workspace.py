@@ -101,14 +101,22 @@ def _materialize_skills(skills_dst: Path, equipment: list[dict[str, Any]], skill
         if hashlib.sha256(data).hexdigest() != ref.get('sha256'): raise RuntimeError(f'skill content digest mismatch: {slug}')
         dst = skills_dst / slug
         (shutil.rmtree(dst, ignore_errors=True), dst.mkdir(parents=True), _write_private(dst / 'SKILL.md', data.decode('utf-8')), dst.chmod(448))
-def _merge_equipment_mcp(servers: dict[str, Any], equipment: list[dict[str, Any]]) -> list[str]:
-    keys = []
+def materialize_equipment_skills(
+    config_root: Path, equipment: list[dict[str, Any]],
+    skill_fetch: Callable[[dict[str, Any]], bytes] | None = None,
+) -> list[str]:
+    _materialize_skills(config_root / 'skills', equipment, skill_fetch)
+    return [ref['slug'] for ref in equipment if ref.get('kind') == 'skill']
+
+
+def collect_equipment_mcp(equipment: list[dict[str, Any]]) -> dict[str, Any]:
+    servers = {}
     for ref in equipment:
-        for name, server in (ref.get('definition') or {}).items() if ref.get('kind') == 'mcp' else []:
-            env = {k: v for k, v in (server.get('env') or {}).items() if v}
-            servers[name] = {**server, 'env': env} if env else {k: v for k, v in server.items() if k != 'env'}
-            keys.extend((server.get('env') or {}).keys())
-    return keys
+        if ref.get('kind') == 'mcp':
+            servers.update(ref.get('definition') or {})
+    return servers
+
+
 def materialize_claude_config(
     config_root: Path, *, template_dir: Path | None, plugin_dir: Path | None,
     job_model: str | None = None, equipment: list[dict[str, Any]] | None = None,
@@ -132,11 +140,14 @@ def materialize_claude_config(
             try: servers.update(json.loads(path.read_text(encoding='utf-8')).get('mcpServers') or {})
             except (OSError, ValueError, AttributeError): continue
     equipment = equipment or []
-    _materialize_skills(skills_dst, equipment, skill_fetch)
-    env_keys = _merge_equipment_mcp(servers, equipment)
+    skills = materialize_equipment_skills(config_root, equipment, skill_fetch)
+    env_keys = []
+    for name, server in collect_equipment_mcp(equipment).items():
+        env_keys.extend(server.get('env') or {})
+        servers[name] = {k: v for k, v in server.items() if k != 'env'}
     if servers: _write_private(config_root / 'mcp.json', json.dumps({'mcpServers': servers}, ensure_ascii=False, indent=2) + '\n')
     write_magpie_settings(config_root, job_model=job_model, gateway=gateway)
     return {
         'servers': sorted(servers), 'mcp_env_keys': sorted(set(env_keys)),
-        'skills': [str(r.get('slug')) for r in equipment if r.get('kind') == 'skill'],
+        'skills': skills,
     }

@@ -13,6 +13,7 @@ import type { ImportedWorkflow } from '../contracts/workflow'
 import { requestUuid, uid } from './ids'
 import type { AutoConfigureResultDto, OrchestrationRoutingDto } from '../contracts/orchestration'
 import type { AttachmentDto, LocalSetupResultDto, ConsoleDto, DecisionChoice, ExecutorProfileDto, ExecutorProfileRequest, ExecutorProfilesDto, JoinCodeCreatedDto, MessageDto, MessageReceiptDto, MessageSubmissionDto, SettingsDto, SnapshotDto, TaskDetailDto, TerminalSessionDto, WalkerDto, WorkerNodeDto, WorkItemDto } from '../contracts/api'
+import type { WorkerTemplateDeleteResult, WorkerTemplateDto, WorkerTemplatePatch, WorkerTemplateWrite } from '../contracts/workerTemplates'
 import { STREAM_STALE_MS } from './reconnect'
 import { TurnLookupActivityState } from './turnLookupActivity'
 import { TurnStatusState } from './turnStatus'
@@ -912,6 +913,39 @@ export class KernelTransport {
     if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区只支持明确的改名、启停或删除。'))
     return this.req(`/user/capabilities/${kind}/${encodeURIComponent(slug)}`, {
       method: change.method, headers: { 'X-Command-Id': uid('cmd') }, body: JSON.stringify(change.body),
+    })
+  }
+
+  workerTemplates(enabledOnly = false, signal?: AbortSignal): Promise<WorkerTemplateDto[]> {
+    const query = enabledOnly ? '?enabled_only=true' : ''
+    return this.req<WorkerTemplateDto[]>(`/user/worker-templates${query}`, { signal })
+  }
+
+  saveWorkerTemplate(slug: string, body: WorkerTemplateWrite): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持修改 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'PUT', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify(body),
+    })
+  }
+
+  patchWorkerTemplate(slug: string, body: WorkerTemplatePatch): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持修改 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'PATCH', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify(body),
+    })
+  }
+
+  resetWorkerTemplate(slug: string): Promise<WorkerTemplateDto> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持重置 Worker 模板。'))
+    return this.req<WorkerTemplateDto>(`/user/worker-templates/${encodeURIComponent(slug)}/reset`, {
+      method: 'POST', headers: { 'X-Command-Id': requestUuid() }, body: JSON.stringify({}),
+    })
+  }
+
+  deleteWorkerTemplate(slug: string): Promise<WorkerTemplateDeleteResult> {
+    if (isRestrictedCloud()) return Promise.reject(new Error('云端工作区暂不支持删除 Worker 模板。'))
+    return this.req<WorkerTemplateDeleteResult>(`/user/worker-templates/${encodeURIComponent(slug)}`, {
+      method: 'DELETE', headers: { 'X-Command-Id': requestUuid() },
     })
   }
 

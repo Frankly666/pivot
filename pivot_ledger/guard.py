@@ -93,7 +93,7 @@ def _compute_next(db: Session, task: S.Task, job: S.Job, ev: WorkerEventV2, head
         reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind="clarify", payload={"question": ev.question or clean_sum, "job_id": job.id}, now=now, expires_at=now + timedelta(hours=24), params={"task_id": task.id, "iteration": task.iteration, "job_id": job.id})
     elif ev.kind == WorkerEventKind.COMPLETED:
         job.state, job.updated_at, latest, blocker, notify = "done", now, headline, None, True
-        st, blocker, action = finish_job(db, task, job, clean_sum, artifacts)
+        st, blocker, action = finish_job(db, task, job, clean_sum, artifacts, report_text=ev.detail.text)
     elif ev.kind == WorkerEventKind.TRANSIENT_ERROR:
         st, blocker, action, requeued = release_or_fail_job(db, task, job, now, headline=headline, reason="transient_error")
         notify = not requeued

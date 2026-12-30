@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 from zoneinfo import ZoneInfo
-from pivot_ledger import Projection
+from pivot_ledger import Ledger, Projection
 from pivot_ledger.views import protected_projection_floor, trim_projection
 FORMAT_LINE = ('输出格式：仅输出一个 JSON 对象（无解释、无多余花括号），kind 为 "answer" | "dispatch" | '
                '"clarify" | "lookup" | "remember"；字段与约束见上文「输出契约」。')
@@ -45,10 +45,24 @@ def equipment_line(labels: list[str]) -> str:
         line = candidate
     suffix = f"（共 {len(names)} 项）" if not more else f"等（共 {len(names)} 项）"
     return f"{line}{suffix}"[:EQUIPMENT_LINE_MAX]
+def template_catalog_lines(ledger: Ledger, message=None) -> list[str]:
+    from pivot_ledger.worker_templates import list_worker_templates
+    with ledger.readonly() as db:
+        templates = list_worker_templates(db, enabled_only=True)
+    lines = []
+    for tpl in templates:
+        review = (tpl.get('handoff') or {}).get('review_template')
+        suffix = f' 自动接力:{review}' if review else ''
+        lines.append(f"- {tpl['slug']} ({tpl['name']}, {tpl['access_tier']}): {tpl.get('when_to_use', '')}{suffix}")
+    if message and (chosen := next((b['slug'] for b in message.blocks if b.get('kind') == 'worker_template'), None)):
+        lines.append(f'本次用户指定模板 {chosen}，请按其权限派单。')
+    return lines
+
+
 def build_router_prompt(*, agent_dir: Path, catalog_lines: Iterable[str], preferences: dict[str, str],
                         projection: Projection, current_text: str, attachments: list[dict] | None = None,
                         budget: int = 8000, now: datetime | None = None, target_summary: str = "",
-                        equipment_labels: list[str] | None = None) -> tuple[str, str]:
+                        equipment_labels: list[str] | None = None, template_lines: Iterable[str] = ()) -> tuple[str, str]:
     rules_block = _read_agent_docs(agent_dir)
     intent = current_text.lower()
     skills = (("capability-install", ("安装", "导入", "skill", "技能", "mcp", "添加工具")),
@@ -61,6 +75,8 @@ def build_router_prompt(*, agent_dir: Path, catalog_lines: Iterable[str], prefer
     pref_block = "\n".join(f"- {key}: {value}" for key, value in sorted(preferences.items())) or "(无)"
     capability = equipment_line(equipment_labels or [])
     capability_block = f"## 能力目录\n{cat_block}" + (f"\n{capability}" if capability else "")
+    if templates := "\n".join(template_lines):
+        capability_block += "\n\n## Worker 模板预设\n" + templates
     system_prompt = "\n\n".join((rules_block, current_time_line(now), capability_block,
                                      f"## 用户偏好\n{pref_block}", FORMAT_LINE))
     att_block, proj_text = _attachment_block(attachments), projection.text

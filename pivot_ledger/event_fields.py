@@ -19,6 +19,11 @@ def event_diff_fields(detail: dict | None) -> dict[str, object]:
     return out
 
 
+def event_template_fields(payload: dict, envelope: dict | None) -> dict[str, str | None]:
+    tpl = (envelope or {}).get('template') or {}
+    return {f'template_{key}': tpl.get(key) or payload.get(f'template_{key}') for key in ('slug', 'name')}
+
+
 def event_payload(event: object) -> dict:
     value = getattr(event, "detail", None)
     return value if isinstance(value, dict) else {}

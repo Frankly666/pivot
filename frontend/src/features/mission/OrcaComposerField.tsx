@@ -3,6 +3,8 @@ import { ArrowUp, BookOpen, Clock3, Square, Upload, WifiOff } from 'lucide-react
 import { SurfacePlaceholder } from '../../ui/SurfacePlaceholder'
 import { ComposerAttachmentTray } from '../../ui/ChatMedia'
 import { ComposerSlashMenu, type SlashOption } from './ComposerSlashMenu'
+import { ComposerTemplateMenu } from './ComposerTemplateMenu'
+import type { WorkerTemplateDto } from '../../contracts/workerTemplates'
 import { OrcaComposerToolbar, type ComposerControl } from './OrcaComposerToolbar'
 import type { ComposerContext } from './OrcaComposer'
 import type { UploadingAttachmentPreview } from '../../ui/attachmentPreview'
@@ -16,6 +18,8 @@ export interface OrcaComposerFieldProps {
   readonly state: string; readonly draft: string; readonly disabled: boolean
   readonly slashOptions: readonly SlashOption[]; readonly activeSlash: number
   readonly selectSlash: (insert: string) => void; readonly setSlashIndex: (value: number | ((value: number) => number)) => void
+  readonly templateOptions?: readonly WorkerTemplateDto[]; readonly activeTemplate?: number
+  readonly selectTemplate?: (template: WorkerTemplateDto) => void
   readonly setSlashDismissed: (value: boolean) => void; readonly composing: { current: boolean }
   readonly setNotice: (value?: { scope: string; text: string }) => void
   readonly dragging: boolean; readonly setDragging: (value: boolean) => void; readonly dragDepth: { current: number }
@@ -31,7 +35,7 @@ export interface OrcaComposerFieldProps {
   readonly left: readonly ComposerControl[]; readonly right: readonly ComposerControl[]; readonly send: () => void; readonly stop: () => Promise<void>
 }
 export function OrcaComposerField(props: OrcaComposerFieldProps) {
-  const { composer, state, draft, disabled, slashOptions, activeSlash, selectSlash, setSlashIndex, setSlashDismissed, composing, setNotice,
+  const { composer, state, draft, disabled, slashOptions, activeSlash, selectSlash, templateOptions = [], activeTemplate = 0, selectTemplate, setSlashIndex, setSlashDismissed, composing, setNotice,
     dragging, setDragging, dragDepth, fileRef, textarea, upload, uploadFiles, files, uploadingItems, drafts, scope, showOffline, issue, notice, uploading,
     stopping, intent, canSchedule, scheduleBlocked, schedule, openSchedule, command, canPackage, workshop, openWorkshop, todo, inputDisabled,
     working, onStop, offline, hasContent, isPrivate, sendDisabled, imagesOnly, global, left, right, send, stop } = props
@@ -45,6 +49,14 @@ export function OrcaComposerField(props: OrcaComposerFieldProps) {
               activeIndex={activeSlash}
               onHover={setSlashIndex}
               onSelect={option => selectSlash(option.insert)}
+            />
+          )}
+          {!slashOptions.length && templateOptions.length > 0 && selectTemplate && (
+            <ComposerTemplateMenu
+              options={templateOptions}
+              activeIndex={activeTemplate}
+              onHover={setSlashIndex}
+              onSelect={selectTemplate}
             />
           )}
           <div data-native-chat-dock-pinned=""
@@ -158,6 +170,13 @@ export function OrcaComposerField(props: OrcaComposerFieldProps) {
                       if (event.key === 'Escape') { event.preventDefault(); setSlashDismissed(true); return }
                       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); selectSlash(slashOptions[activeSlash]!.insert); return }
                     }
+                    if (!slashOptions.length && templateOptions.length > 0 && selectTemplate && !event.nativeEvent.isComposing && !composing.current) {
+                      if (event.key === 'ArrowDown') { event.preventDefault(); setSlashIndex((activeTemplate + 1) % templateOptions.length); return }
+                      if (event.key === 'ArrowUp') { event.preventDefault(); setSlashIndex((activeTemplate + templateOptions.length - 1) % templateOptions.length); return }
+                      if (event.key === 'Tab') { event.preventDefault(); selectTemplate(templateOptions[activeTemplate]!); return }
+                      if (event.key === 'Escape') { event.preventDefault(); setSlashDismissed(true); return }
+                      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); selectTemplate(templateOptions[activeTemplate]!); return }
+                    }
                     if (composer?.daily && working && onStop && event.key === 'Escape' && !slashOptions.length && !event.nativeEvent.isComposing && !composing.current && !event.defaultPrevented) {
                       event.preventDefault()
                       void stop()
@@ -175,7 +194,7 @@ export function OrcaComposerField(props: OrcaComposerFieldProps) {
                       void send()
                     }
                   }}
-                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或拖入 PNG/JPEG 图片…' : '输入问题，或拖入资料…') : global ? '描述目标，键入 / 使用快捷命令，或拖入资料…' : '补充要求或追问结果…')}
+                  aria-label={composer?.modeAriaLabel ?? (composer?.daily ? '输入问题' : global ? '发起对话' : '追问任务')} placeholder={composer?.modePlaceholder ?? (composer?.daily ? (imagesOnly ? '输入问题，或拖入 PNG/JPEG 图片…' : '输入问题，或拖入资料…') : global ? '描述目标，键入 @ 选模板、/ 用命令，或拖入资料…' : '补充要求或追问结果…')}
                   className="w-full bg-transparent px-2 py-1 text-sm outline-none min-h-12 max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek resize-none" />
               </div>
               <div className="orca-controls flex flex-wrap items-center gap-2 pt-0.5">

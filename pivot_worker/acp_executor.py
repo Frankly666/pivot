@@ -5,13 +5,13 @@ import argparse
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
+from pivot_worker.skill_context import compose_goal_context
 
 from pivot_worker.executors import (
     ExecutorCapabilities,
@@ -198,7 +198,7 @@ class AcpExecutor:
             "--access",
             str(job.get("access") or "readonly"),
         ]
-        goal = _goal_text(job)
+        goal = _goal_text(job) + compose_goal_context(job, config_dir)
         if config_dir is not None:
             config_dir.mkdir(parents=True, exist_ok=True)
             goal_file = config_dir / "acp_goal.txt"

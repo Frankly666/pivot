@@ -49,10 +49,12 @@ def _setup_capabilities(host: PluginHost, scope: EffectScope) -> None:
     from pivot_app.api.capability_routes import register_capability_routes
     from pivot_app.api.conversation_drafts import register_conversation_drafts
     from pivot_app.api.marketplace_routes import register_marketplace_routes
+    from pivot_app.api.worker_templates import register_worker_template_routes
     from pivot_app.api.workflow_imports import register_workflow_imports
     router, ledger = host.service("user_router"), host.service("ledger")
     plugins, settings = host.service("plugins"), host.service("settings")
     register_capability_routes(router, ledger, plugins, settings)
+    register_worker_template_routes(router, ledger, settings, bus=host.service("bus"))
     register_marketplace_routes(router, ledger, plugins, settings, bus=host.service("bus"))
     register_conversation_drafts(router, ledger, settings, plugins)
     register_workflow_imports(router, ledger, plugins, settings)

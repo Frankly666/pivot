@@ -9,9 +9,18 @@ from pivot_app.decision import Answer, Calculation, Clarify, Decision, Dispatch,
 from pivot_app.executor_catalog import DEFAULT_EXECUTORS
 from pivot_app.model_catalog import is_gateway_model_id
 from pivot_app.plugin import PluginRegistry
+from pivot_app.worker_templates import requested_template
 from pivot_ledger import TaskSpec, schema as S
 from pivot_ledger.attachments import attachment_meta
 from pivot_ledger.turn_commit import TurnCommit, TurnEffect
+from pivot_ledger.worker_templates import require_enabled_template
+def _template_plugin(plugins: PluginRegistry, access: str) -> str | None:
+    output = {'readonly': 'report', 'worktree': 'code_diff', 'external': 'publish_receipt'}[access]
+    for name in sorted(plugins.names()):
+        lp = plugins.get(name)
+        if plugins.is_builtin(name) and lp.manifest.access == access and output in lp.manifest.outputs:
+            return name
+    return None
 WORKER_MODEL_PREF_KEY = "model.worker"
 EXECUTOR_PROFILE_KEYS = DEFAULT_EXECUTORS.profile_keys()
 _QUOTED = re.compile(r'```.*?```|`[^`\n]*`|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|\x27[^\x27\n]*\x27', re.S)
@@ -87,24 +96,34 @@ def resolve_worker_model(ledger, executor: str, plugin_model: str | None, *, req
             if full := is_gateway_model_id(candidate):
                 return full
     return str(plugin_model or "").strip() or None
-def plugin_task_spec(lp, ledger, *, requested=None, requested_executor=None, decision_executor=None, catalog=None, access=None, **fields) -> TaskSpec:
+def plugin_task_spec(lp, ledger, *, requested=None, requested_executor=None, decision_executor=None,
+                     catalog=None, access=None, preset=None, **fields) -> TaskSpec:
     from pivot_app.agent_orchestration import resolve_dispatch_executor
     from pivot_app.coordinator import MODELS
     runner = lp.manifest.runner
     target_access = access or lp.manifest.access
+    tpl = preset or {}
+    if tpl and target_access != tpl['access_tier']:
+        raise ValueError(f"模板「{tpl['slug']}」需要 {tpl['access_tier']} 权限，请选择匹配的插件。")
     chosen_exec, resolved_model, resolved_effort = resolve_dispatch_executor(
-        ledger, requested_executor=requested_executor, decision_executor=decision_executor,
+        ledger, requested_executor=requested_executor or tpl.get('executor'), decision_executor=decision_executor,
         plugin_executor=runner.executor, access=target_access, catalog=catalog,
     )
-    model = requested or resolved_model or resolve_worker_model(ledger, chosen_exec, runner.model, requested=requested)
-    spec_fields = {**fields}
-    if resolved_effort:
-        spec_fields.setdefault("effort", resolved_effort)
-    return TaskSpec(**spec_fields, plugin=lp.manifest.name, access=target_access,
+    profile = {}
+    if tpl and ledger:
+        with ledger.readonly() as db:
+            row = db.get(S.Setting, ('executor', chosen_exec))
+            profile = row.value if row else {}
+    model = requested or tpl.get('model') or resolved_model or resolve_worker_model(ledger, chosen_exec, runner.model, requested=requested)
+    fields.setdefault('effort', tpl.get('effort') or resolved_effort)
+    return TaskSpec(**fields, plugin=lp.manifest.name, access=target_access, template=tpl.get('slug'),
+                    explicit_model=bool(requested), explicit_executor=bool(requested_executor),
                     requires=tuple(lp.manifest.requires), plugin_sha256=lp.sha256,
                     plugin_bundle_uri=f"/api/v1/worker/plugins/{lp.manifest.name}/{lp.sha256}.tar",
-                    executor=chosen_exec, timeout_s=runner.timeout_s, model=is_gateway_model_id(model) or MODELS[0])
-def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments=(), original=None, *, ledger=None, requested=None, requested_executor=None, catalog=None) -> TaskSpec:
+                    executor=chosen_exec, timeout_s=tpl.get('timeout_s') or profile.get('timeout_s') or runner.timeout_s,
+                    model=model if tpl and model else is_gateway_model_id(model) or MODELS[0])
+def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, attachments=(), original=None, *,
+                   ledger=None, requested=None, requested_executor=None, catalog=None, preset=None, explicit_template=False) -> TaskSpec:
     lp = plugins.get(d.plugin)
     if lp is None:
         raise ValueError(f"unknown plugin: {d.plugin}")
@@ -113,7 +132,7 @@ def _dispatch_spec(d: Dispatch, plugins: PluginRegistry, target: str | None, att
     if d.continue_task and lp.manifest.name != d.plugin:
         raise ValueError("continuation plugin does not match original task")
     return plugin_task_spec(lp, ledger, requested=requested, requested_executor=requested_executor, decision_executor=d.executor, catalog=catalog,
-                            title=d.title, goal=d.goal, priority=d.priority,
+                            title=d.title, goal=d.goal, priority=d.priority, preset=preset, explicit_template=explicit_template,
                             continue_task=d.continue_task, after_task=d.after_task, task_ref=target,
                             access=original["access"] if original is not None else lp.manifest.access, attachments=attachments)
 def _handoff_reply(decision, effects, message, ledger) -> str:
@@ -160,12 +179,16 @@ def _cloud_plan(turn_id, owner, attempt, decision, ledger, message, target):
     else:
         return TurnCommit(turn_id, owner, attempt, "云端暂未启用 Worker，仅支持问答。本轮未创建任务或执行操作。", failed=True, failure_kind="config")
     return TurnCommit(turn_id, owner, attempt, reply, tool_calls=[{"kind": decision.kind}])
-def _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, *, catalog=None):
+def _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, *, selected=None, catalog=None):
     from dataclasses import replace
-    requested = next((b.get("id") for b in message.blocks if b.get("kind") == "worker_model"), None) if message else None
+    model = next((b for b in message.blocks if b.get('kind') == 'worker_model'), {}) if message else {}
     requested_executor = next((b.get("id") for b in message.blocks if b.get("kind") == "worker_executor" and b.get("id")), None) if message else None
     effects = []
     for d in dispatches:
+        tpl = selected
+        if not tpl and d.template is not None:
+            with ledger.readonly() as db:
+                tpl = require_enabled_template(db, d.template)
         if target and d.continue_task == target and not d.after_task and original:
             if original["coordinated"]:
                 raise ValueError("请通过本卡协调代理继续任务")
@@ -174,14 +197,34 @@ def _dispatch_effects(dispatches, plugins, target, attachments, original, ledger
             if d.continue_task or target:
                 raise ValueError("请通过只读产物引用关联已有结果")
             frozen = {"title": task_heading(d.title, d.goal, message), "priority": _new_task_priority(message, d.priority)}
-            spec = _bind_worktree(_dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger, requested=requested, requested_executor=requested_executor, catalog=catalog), pin)
-            spec = replace(spec, coordinated=True, references=tuple(d.references), after_tasks=tuple(d.after_tasks))
+            if selected and (shell := _template_plugin(plugins, selected['access_tier'])):
+                frozen['plugin'] = shell
+            requested = None if tpl and model.get('inherited') else model.get('id')
+            spec = _dispatch_spec(d.model_copy(update=frozen), plugins, None, attachments, ledger=ledger,
+                                  requested=requested, requested_executor=requested_executor, catalog=catalog,
+                                  preset=tpl, explicit_template=bool(selected))
+            spec = _bind_worktree(spec, pin)
+            spec = replace(spec, coordinated=True, references=tuple(d.references), after_tasks=tuple(d.after_tasks),
+                           explicit_model=bool(requested and not model.get('inherited')))
         effects.append(TurnEffect(kind="dispatch", task=spec))
     return effects
 def make_plan(turn_id, owner, attempt, decision: Decision, plugins: PluginRegistry, *, target=None, ledger=None, message=None, cloud=False, catalog=None):
     if cloud:
         return _cloud_plan(turn_id, owner, attempt, decision, ledger, message, target)
     from pivot_app.routing import original_task, same_card, lookup_reply
+    slug = requested_template(ledger, message)
+    selected = None
+    if slug:
+        try:
+            with ledger.readonly() as db:
+                selected = require_enabled_template(db, slug)
+        except ValueError as exc:
+            return TurnCommit(turn_id, owner, attempt, str(exc), failed=True, failure_kind='config')
+        if isinstance(decision, Answer) and not decision.dispatches and message.text:
+            shell = _template_plugin(plugins, selected['access_tier'])
+            if not shell:
+                return TurnCommit(turn_id, owner, attempt, '未加载匹配模板权限的插件。', failed=True, failure_kind='config')
+            decision = Dispatch(plugin=shell, goal=message.text, title=message.text[:60])
     pin = _selected_repo(message, decision, target)
     if scoped := same_card(turn_id, owner, attempt, decision, ledger, message, target):
         return scoped
@@ -196,9 +239,9 @@ def make_plan(turn_id, owner, attempt, decision: Decision, plugins: PluginRegist
         if len(attachments) != len(handles):
             raise ValueError("source attachment is not available")
     try:
-        effects = _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, catalog=catalog)
+        effects = _dispatch_effects(dispatches, plugins, target, attachments, original, ledger, message, pin, selected=selected, catalog=catalog)
     except ValueError as exc:
-        if any(b.get("kind") == "worker_executor" and b.get("id") for b in (message.blocks if message else ())):
+        if selected or any(b.get("kind") == "worker_executor" and b.get("id") for b in (message.blocks if message else ())):
             return TurnCommit(turn_id, owner, attempt, str(exc), failed=True, failure_kind="config")
         raise
     if isinstance(decision, Clarify):

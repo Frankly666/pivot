@@ -12,7 +12,7 @@ STAGED_KIND = "git_snapshot_staged"
 def context(projects, task, job, worker_id):
     if (task is None or job is None or task.session_id != "user:primary" or task.access != "worktree"
             or job.task_id != task.id or job.worker_id != worker_id
-            or job.envelope.get("access") != "worktree" or job.envelope.get("executor") != "claude-code"):
+            or job.envelope.get("access") != "worktree" or job.envelope.get("executor") not in {"claude-code", "codex"}):
         return None
     pin = task_pin(job, task)
     project = (projects or {}).get(pin["key"]) if pin else None

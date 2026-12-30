@@ -34,7 +34,7 @@ def _raise_peer() -> str:
 def _cloud_restricted(settings: Any) -> bool:
     return bool(getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")))
 def _register_stream_and_history_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, router_settings: AppSettings) -> None:
-    @router.get("/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
+    @router.get("/stream", response_model=None, response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}})
     async def stream(request: Request, epoch: str | None = None, after: int = Query(default=0, ge=0),
                      channel: str = Query(default="web"), sid: str = Depends(derive_session_id),
                      once: bool = Query(default=False), work_activity: bool = Query(default=False)) -> StreamingResponse:
@@ -75,15 +75,16 @@ def _register_chat_routes(router: APIRouter, ledger: Ledger, plugins: PluginRegi
             raise HTTPException(422, "请使用工作台的私有能力预览入口。")
         if _cloud_restricted(router_settings) and req.task_ref:
             raise HTTPException(403, "请在云端工作台发起独立对话，当前不支持任务续作")
-        if _cloud_restricted(router_settings) and (req.worker_model or req.worker_executor):
-            raise HTTPException(403, "云端 Worker 仅使用已验证的模型")
+        if _cloud_restricted(router_settings) and (req.worker_model or req.worker_executor or req.worker_template is not None):
+            raise HTTPException(403, "云端 Worker 仅使用已验证的模型，不支持指定模板或执行器")
         if _cloud_restricted(router_settings) and (req.channel != "web" or req.peer_id is not None):
             raise HTTPException(403, "云端工作台仅接受主人 Web 会话")
         pin = choose_project(request, router_settings, req)
         sid = derive_session_id(req.channel, req.peer_id)
         accepted = await asyncio.to_thread( _call, ledger.accept_message_with_receipt, sid, req.client_message_id, req.text,
             channel=req.channel, peer_id=req.peer_id, task_ref=req.task_ref, attachments=[ref.model_dump() for ref in req.attachments],
-            model=selected_model(ledger, router_settings), worker_model=req.worker_model, worker_executor=req.worker_executor, priority=req.priority, project_key=req.project_key, repo_pin=pin)
+            model=selected_model(ledger, router_settings), worker_model=req.worker_model, worker_executor=req.worker_executor,
+            worker_template=req.worker_template, priority=req.priority, project_key=req.project_key, repo_pin=pin)
         mv = accepted.view
         if not accepted.duplicate:
             bus.publish("message", {"message": mv.model_dump(mode="json")}, session_id=sid, channel=req.channel)
@@ -104,7 +105,7 @@ def _register_attachment_routes(router: APIRouter, ledger: Ledger, settings: App
         if len(body) > MAX_ATTACHMENT_BYTES:
             raise HTTPException(status_code=413, detail="单份附件不得超过 8 MiB，消息合计不得超过 8 MiB。")
         return _call(AttachmentStore(ledger, settings).create, sid, body, unquote(x_attachment_name))
-    @router.get("/attachments/{handle}", response_class=RawResponse,
+    @router.get("/attachments/{handle}", response_model=None, response_class=RawResponse,
                 responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def preview_attachment(handle: str, request: Request, thread: uuid.UUID | None = Query(default=None), sid: str = Depends(derive_session_id)) -> Response:
         from pivot_app.api.daily import owner_prefix
@@ -134,7 +135,7 @@ def _register_gate_and_artifact_routes(router: APIRouter, ledger: Ledger, bus: E
     async def resolve_gate(gate_id: str, req: ResolveGateReq, sid: str = Depends(derive_session_id)) -> GateResolutionCard:
         return await asyncio.to_thread(_call, resolve_gate_action, projector, bus, ledger,
                                        req.decision_id, gate_id, req.decision, req.text, sid, project_pins=project_pins)
-    @router.get("/artifacts/{sha256}", response_class=FileResponse,
+    @router.get("/artifacts/{sha256}", response_model=None, response_class=FileResponse,
                 responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
     def get_artifact(sha256: str, sid: str = Depends(derive_session_id)) -> FileResponse:
         if not DIGEST.fullmatch(sha256):
@@ -253,7 +254,7 @@ def _register_worker_and_channel_routes(router: APIRouter, ledger: Ledger, bus: 
         async with httpx.AsyncClient(timeout=10.0) as cli:
             resp = await cli.request(request.method, url, content=await request.body(), params=request.query_params)
         return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
-    proxy_opts = {"response_class": RawResponse, "responses": {
+    proxy_opts = {"response_model": None, "response_class": RawResponse, "responses": {
         200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
     }}
     for method in ("GET", "POST", "PUT", "DELETE"):
@@ -305,7 +306,7 @@ def make_user_router( ledger: Ledger, plugins: PluginRegistry, runner: TurnRunne
     projects = getattr(settings, "coding_projects", None)
     router = APIRouter(prefix="/api/v1/user", tags=["user"], dependencies=[Depends(owner_scope)] if projects is not None else None)
     if projects is not None:
-        @router.get("/coding-projects")
+        @router.get("/coding-projects", response_model=dict[str, list[str]])
         def coding_projects() -> dict[str, list[str]]:
             return {"keys": sorted(projects)}
     register_host_routes(router, ledger, settings, host)

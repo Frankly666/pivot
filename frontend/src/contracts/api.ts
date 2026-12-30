@@ -62,6 +62,7 @@ export interface AttachmentDto {
 export interface MessageSubmissionDto {
   readonly worker_model?: string
   readonly worker_executor?: string
+  readonly worker_template?: string
   readonly priority?: TaskPriority
   readonly client_message_id: string
   readonly text: string

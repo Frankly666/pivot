@@ -9,7 +9,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select
-from pivot_app.api.contracts import AttachmentDto, AttachmentRefReq
+from pivot_app.api.contracts import AttachmentDto, AttachmentRefReq, TurnAbortResult
 from pivot_app.attachments import AttachmentStore, MAX_ATTACHMENT_BYTES, detect_content
 from pivot_app.model_catalog import selected_model
 from pivot_ledger import schema as S
@@ -241,7 +241,7 @@ async def stop_daily(ledger, runner, bus, sid: str, turn_id: str, *, call=None, 
 
 
 def _register_proposals(router, ledger, bus, settings, scope, local_write_only, call, catalog, plugins, local_worker):
-    @router.post("/daily/{thread}/proposals/{proposal_id}/apply")
+    @router.post("/daily/{thread}/proposals/{proposal_id}/apply", response_model=dict[str, Any])
     async def apply_config_proposal(proposal_id: str, request: Request, sid=Depends(scope)):
         local_write_only()
         from pivot_app.daily_config import apply_proposal
@@ -250,13 +250,13 @@ def _register_proposals(router, ledger, bus, settings, scope, local_write_only, 
         except LedgerError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message) from None
 
-    @router.post("/daily/{thread}/proposals/{proposal_id}/dismiss")
+    @router.post("/daily/{thread}/proposals/{proposal_id}/dismiss", response_model=dict[str, Any])
     def dismiss_config_proposal(proposal_id: str, sid=Depends(scope)):
         local_write_only()
         from pivot_app.daily_config import dismiss_proposal
         return call(dismiss_proposal, ledger, bus, settings, sid, proposal_id)
 
-    @router.post("/daily/{thread}/proposals/{proposal_id}/reconcile")
+    @router.post("/daily/{thread}/proposals/{proposal_id}/reconcile", response_model=dict[str, Any])
     def reconcile_config_proposal(proposal_id: str, req: ReconcileProposalReq, sid=Depends(scope)):
         local_write_only()
         from pivot_app.daily_config import reconcile_proposal
@@ -272,7 +272,7 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
         if getattr(settings, "cloud_restricted", getattr(settings, "cloud_origin", "")):
             raise HTTPException(403, "云端日常对话请使用受保护的专用入口。")
 
-    @router.get("/daily")
+    @router.get("/daily", response_model=list[dict[str, Any]])
     def history(base=Depends(prefix)):
         with ledger.readonly() as db:
             meta_map = _daily_meta_map(db, base)
@@ -308,12 +308,12 @@ def register(router, ledger, runner, bus, settings, owner, call, abort, *, catal
         local_write_only()
         return await save_attachment(ledger, settings, sid, await request.body(), unquote(x_attachment_name), call=call)
 
-    @router.post("/daily/{thread}/stop")
+    @router.post("/daily/{thread}/stop", response_model=TurnAbortResult)
     async def stop(turn_id: str, sid=Depends(scope)):
         local_write_only()
         return await stop_daily(ledger, runner, bus, sid, turn_id, call=call)
 
-    @router.get("/daily/{thread}/stream", response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {}}}})
+    @router.get("/daily/{thread}/stream", response_model=None, response_class=StreamingResponse, responses={200: {"content": {"text/event-stream": {}}}})
     async def stream(sid=Depends(scope), once: bool = False):
         return StreamingResponse( bus.subscribe(after_cursor=bus.cursor, epoch=bus.epoch, channel="web", session_id=sid, once=once),
             media_type="text/event-stream", )

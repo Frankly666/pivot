@@ -16,7 +16,7 @@ from pivot_app.lookup_activity import LookupActivity
 from pivot_app.model_catalog import ModelCatalog, selected_model
 from pivot_app.attachments import handles_from_message, load_message_content, target_summary
 from pivot_app.plugin import PluginRegistry
-from pivot_app.prompt import build_router_prompt, shanghai_now
+from pivot_app.prompt import build_router_prompt, shanghai_now, template_catalog_lines
 from pivot_app.runner_helpers import (
     MAX_THINKING_CHARS as MAX_THINKING_CHARS,
     ModelCallError as ModelCallError,
@@ -43,8 +43,7 @@ def _status_call(status, method, *args, **kwargs):
 class TurnRunner:
     def __init__(self, ledger: Ledger, plugins: PluginRegistry, bus: EventBus, settings: AppSettings, *, stream_fn: StreamFn | None = None, stream_for_model: Callable[[str], StreamFn] | None = None, catalog: ModelCatalog | None = None, now_fn: Callable[[], datetime] | None = None, host: Any | None = None) -> None:
         self._ledger, self._plugins, self._bus, self._settings = ledger, plugins, bus, settings
-        self._host = host
-        self._now_fn, self._stream_fn = now_fn or shanghai_now, stream_fn
+        self._host, self._now_fn, self._stream_fn = host, now_fn or shanghai_now, stream_fn
         self._stream_for_model = stream_for_model or self._live_stream_for_model
         self._aborts, self._active, self._lookup_activity = {}, {}, {}
         self._loop, self._closing = None, False
@@ -315,9 +314,9 @@ class TurnRunner:
             attachments = [attachment_meta(db, handle, session_id=message.session_id) or {} for handle in handles] if handles else None
         projection = await asyncio.to_thread(self._ledger.project, message.session_id, current_text=message.text, current_message_id=message.id)
         target = await asyncio.to_thread(target_summary, self._ledger, message)
-        audit = []
-        labels = await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
-        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=prefs, projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels)
+        audit, labels = [], await asyncio.to_thread(equipment_labels, self._ledger, message.session_id)
+        template_lines = [] if self._cloud else await asyncio.to_thread(template_catalog_lines, self._ledger, message)
+        sys_prompt, user_prompt = build_router_prompt(agent_dir=self._settings.root_dir / "agent", catalog_lines=self._plugins.catalog_lines(), preferences=prefs, projection=projection, current_text=message.text, attachments=attachments, now=self._now_fn(), target_summary=target, equipment_labels=labels, template_lines=template_lines)
         from pivot_app.routing import RULES
         sys_prompt += RULES
         if self._cloud:

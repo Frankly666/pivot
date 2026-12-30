@@ -173,7 +173,11 @@ def _dispatch(db, task, plan, out, decision, active, gates):
     steps = [j.step_id for j in active] + [j['step_id'] for j in decision['jobs']]
     if len(set(steps)) != len(steps):
         raise ValueError('在途作业步骤重复')
+    first = task.dispatch_spec.get('explicit_template') and not db.scalar(
+        select(S.Job.id).where(S.Job.task_id == task.id).limit(1))
     for index, item in enumerate(decision['jobs']):
+        if first and index == 0:
+            item = {**item, 'template': task.dispatch_spec['template']}
         active.append(spawn(db, task, item, plan.turn_id, index))
     db.flush()
     gates.extend(db.scalars(select(S.Gate).where(S.Gate.task_id == task.id, S.Gate.state == 'open')))

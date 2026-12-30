@@ -122,7 +122,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
           <summary data-lease={start || undefined}><strong>{routine && summary ? summary : title}</strong>{duration && <small>{duration}</small>}
             <time dateTime={e.occurred_at}>{formatClock(e.occurred_at)}</time><ChevronRight size={16} aria-hidden /></summary>
           <div className="trace-detail">
-            <code>{[e.actor, e.kind, e.step_id, e.branch_id, e.role_label].filter(Boolean).join(' · ')}</code>
+            <code>{[e.actor, e.kind, e.step_id, e.branch_id, e.role_label, e.template_name || e.template_slug].filter(Boolean).join(' · ')}</code>
             {e.thinking_duration_ms != null && e.thinking && <span>{durationLabel(e.thinking_duration_ms)}</span>}
             {e.thinking && <p>{e.thinking}</p>}
             {e.tool_args && <pre>{JSON.stringify(e.tool_args, null, 2)}</pre>}
@@ -132,6 +132,7 @@ export function TaskFlow({ gates = [], item, events, detailState = 'ready', paus
           </div>
         </details>
         {summary && !routine && !start && summary !== title && summary !== e.thinking && <p className="trace-summary">{summary}</p>}
+        {(e.template_name || e.template_slug) && <small data-template-badge={e.template_slug ?? undefined}>模板 · {e.template_name || e.template_slug}</small>}
         {e.equipment?.map(ref => <small key={ref.kind + ref.slug}>{ref.kind.toUpperCase()} · {ref.slug}</small>)}
         {alerts.has(e.kind) && e.gate_id && transport && gates.some(g => g.id === e.gate_id && g.state === 'open' && g.task_id === item.id && g.session_id === item.session_id) &&
           <fieldset disabled={state !== 'ready'} className="m-0 min-w-0 border-0 p-0"><ProbeActions gate={e.gate_id} transport={transport} /></fieldset>}

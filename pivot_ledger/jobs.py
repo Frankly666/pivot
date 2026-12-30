@@ -2,42 +2,113 @@ import uuid
 from datetime import timedelta
 from sqlalchemy import select
 from pivot_ledger.coordination import event
-from pivot_ledger.equipment import resolve_task_equipment, equipment_digest
+from pivot_ledger.equipment import resolve_task_equipment, equipment_digest, tier_rank
 from pivot_ledger.guard import reuse_or_open_gate, approval_params, awaiting_verification
 from pivot_ledger.tasks import _equipment_requires
 from pivot_ledger.types import canonical_json, sha256_text, utcnow
 from pivot_ledger.redact import redact_text
-def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note=None):
-    spec, goal = task.dispatch_spec, redact_text(item['goal'])
-    executor, input_only = spec.get('executor', 'claude-code'), spec.get('input_only_v1') is True
-    if input_only and (task.access != 'readonly' or task.plugin != spec.get('plugin') or task.repo or (executor != 'claude-code') or spec.get('attachments') or spec.get('references')):
-        raise ValueError('invalid input-only task')
-    requested = executor if input_only or spec.get('repo_pin') else item.get('executor') or executor
-    requested_model, requested_effort = None, None
-    if requested != executor and requested in available_executors(db, task):
-        profile = db.get(S.Setting, ('executor', requested))
-        p_model = profile.value.get('model') if profile and isinstance(profile.value, dict) else None
-        if profile and profile.value.get('enabled') and (task.access in profile.value.get('allowed_access', [])) and isinstance(p_model, str) and '/' in p_model and not p_model.lower().endswith('/auto'):
-            executor = requested
-            requested_model = p_model
-            requested_effort = profile.value.get('effort') if profile.value.get('effort') in ('low', 'medium', 'high') else None
+from pivot_ledger.worker_templates import require_enabled_template, template_instructions_sha256
+
+
+def _job_template(db, task, item, prior, upstream):
+    slug = item.get('template')
+    if slug is None and prior:
+        slug = (prior.envelope.get('template') or {}).get('slug')
+    if slug is None and not prior and not upstream:
+        slug = task.dispatch_spec.get('template')
+    if slug is None:
+        return None
+    tpl = require_enabled_template(db, slug)
+    if tier_rank(tpl['access_tier']) > tier_rank(task.access):
+        raise ValueError(f'模板「{slug}」超出本卡 {task.access} 权限。')
+    return tpl
+
+
+def _execution(db, task, item, tpl, access):
+    spec, policy = task.dispatch_spec, task.model_policy or {}
+    default = spec.get('executor') or 'claude-code'
+    executor, profile = default, {}
+    if not spec.get('input_only_v1'):
+        requested = item.get('executor') or (default if spec.get('explicit_executor') else None)
+        if tpl:
+            executor = requested or tpl.get('executor') or default
+            row = db.get(S.Setting, ('executor', executor))
+            profile = row.value if row else {}
+            if not profile.get('enabled', True) or access not in profile.get('allowed_access', [access]):
+                raise ValueError(f'执行器 {executor} 已停用或未开启 {access} 权限。')
+        elif requested and requested != default and not spec.get('repo_pin') and requested in available_executors(db, task):
+            row = db.get(S.Setting, ('executor', requested))
+            candidate = row.value if row else {}
+            model = candidate.get('model')
+            if (candidate.get('enabled') and access in candidate.get('allowed_access', [])
+                    and isinstance(model, str) and '/' in model and not model.lower().endswith('/auto')):
+                executor, profile = requested, candidate
+    tpl = tpl or {}
+    explicit = spec.get('model') if spec.get('explicit_model') else None
+    model = profile.get('model')
+    if model and model.lower().endswith('/auto'):
+        model = None
+    effort = profile.get('effort')
+    return {
+        'executor': executor,
+        'model': explicit or tpl.get('model') or model or policy.get('model', 'workbuddy/hy4std'),
+        'effort': tpl.get('effort') or (effort if effort in ('low', 'medium', 'high') else policy.get('effort')),
+        'timeout_s': tpl.get('timeout_s') or profile.get('timeout_s') or spec.get('timeout_s', 1800),
+    }
+
+
+def spawn(db, task, item, turn_id, slot, *, prior=None, grace=False, rework_note=None, relay=None):
     from pivot_ledger.dependencies import parents
-    upstream, handoffs = parents(db, task, item)
+    from pivot_ledger.template_runtime import review_fields
+    spec, goal = task.dispatch_spec, redact_text(item['goal'])
+    upstream, handoffs = parents(db, task, item, automatic=bool(relay))
+    tpl = _job_template(db, task, item, prior, upstream)
+    access = tpl['access_tier'] if tpl else task.access
+    execution = _execution(db, task, item, tpl, access)
+    input_only = spec.get('input_only_v1') is True
+    if input_only and (tpl or task.access != 'readonly' or task.plugin != spec.get('plugin') or task.repo
+                       or execution['executor'] != 'claude-code' or spec.get('attachments') or spec.get('references')):
+        raise ValueError('invalid input-only task')
     parent_id = upstream[0].id if upstream else None
-    goal += ''.join('\n本卡前序回执：' + str(parent.brief_result or '')[:320] + '\n只读产物：' + canonical_json([a['sha256'] for a in parent.artifact_refs]) for parent in upstream)
-    attachments, equipment = spec.get('attachments', []), [] if input_only else resolve_task_equipment(db, access=task.access, executor=executor, task_id=task.id, selected=item.get('equipment', []), previous=prior.envelope.get('equipment', []) if prior else None)
-    env, refs = ({'revision': spec.get('requirements', {}).get('revision', 1), 'schema': 'pivot.job/v2', 'task_id': task.id, 'iteration': task.iteration, 'plugin': {'name': task.plugin, 'sha256': spec.get('plugin_sha256', ''), 'bundle_uri': spec.get('plugin_bundle_uri', '')}, 'access': task.access, 'executor': executor, 'repo': spec.get('repo_pin') or ({'key': task.repo} if task.repo else None), 'goal': goal, 'rework_note': rework_note, 'upstream': [], 'model': requested_model or task.model_policy.get('model', 'workbuddy/hy4std'), 'effort': requested_effort or task.model_policy.get('effort'), 'timeout_s': spec.get('timeout_s', 1800), 'attachments': attachments, 'equipment': equipment}, list((prior.envelope if prior else spec).get('references', [])))
-    refs.extend(handoffs)
-    env.update({'references': refs} if refs else {})
+    for parent in upstream:
+        goal += '\n本卡前序回执：' + str(parent.brief_result or '')[:480]
+        goal += '\n只读产物：' + canonical_json([a['sha256'] for a in parent.artifact_refs])
+    equipment = [] if input_only else resolve_task_equipment(
+        db, access=access, executor=execution['executor'], task_id=task.id, selected=item.get('equipment', []),
+        previous=prior.envelope.get('equipment', []) if prior and not item.get('template') else None, template=tpl)
+    env = {
+        'revision': spec.get('requirements', {}).get('revision', 1), 'schema': 'pivot.job/v2',
+        'task_id': task.id, 'iteration': task.iteration, 'access': access, **execution,
+        'plugin': {'name': task.plugin, 'sha256': spec.get('plugin_sha256', ''), 'bundle_uri': spec.get('plugin_bundle_uri', '')},
+        'repo': spec.get('repo_pin') or ({'key': task.repo} if task.repo else None),
+        'goal': goal, 'rework_note': rework_note, 'upstream': [], 'equipment': equipment,
+        'attachments': spec.get('attachments', []), 'hop': max((j.envelope.get('hop', 0) + 1 for j in upstream), default=0),
+        **review_fields(db, task, tpl, prior, upstream, relay),
+    }
+    role = item.get('role_label') or '执行'
+    if tpl:
+        env['template'] = {k: tpl.get(k) for k in ('slug', 'name', 'instructions', 'handoff')}
+        env['template']['sha256'] = template_instructions_sha256(tpl['instructions'])
+        if role == '执行':
+            role = tpl['name']
+    continuing = prior and (not tpl or prior.iteration == task.iteration)
+    refs = [*(prior.envelope if continuing else spec).get('references', []), *handoffs]
+    if refs:
+        env['references'] = refs
     if input_only and any(ref.get('task_id') != task.id for ref in refs):
         raise ValueError('external reference not allowed')
-    env.update({'input_only_v1': True} if input_only else {})
-    env['hop'] = max((j.envelope.get('hop', 0) + 1 for j in upstream), default=0)
-    env.update({'parent_job_ids': [j.id for j in upstream]} if upstream else {})
-    if prior:
-        env.update({'hop': prior.envelope.get('hop', 0), 'grace': grace})
+    if input_only:
+        env['input_only_v1'] = True
+    if upstream:
+        env['parent_job_ids'] = [j.id for j in upstream]
+    if continuing:
+        env.update(hop=prior.envelope.get('hop', 0), grace=grace)
         parent_id = prior.parent_job_id
-    return _enqueue(db, task, env, turn_id, slot, item['step_id'], item['role_label'], parent_id)
+        if prior.envelope.get('parent_job_ids'):
+            env['parent_job_ids'] = prior.envelope['parent_job_ids']
+    return _enqueue(db, task, env, turn_id, slot, item['step_id'], role, parent_id)
+
+
 def _enqueue(db, task, env, turn_id, slot, step_id, role_label, parent_id):
     if task.access != 'readonly' and awaiting_verification(db, task.id):
         raise ValueError('请先核对原作业的执行结果')
@@ -49,7 +120,7 @@ def _enqueue(db, task, env, turn_id, slot, step_id, role_label, parent_id):
     requires = ['coordinator_v1', *task.dispatch_spec.get('requires', []), f'executor:{executor}', *_equipment_requires(db, equipment), *(('skill_context',) if any(r.get('kind') == 'skill' for r in equipment) else ()), *(('attachment_input',) if env.get('attachments') else ())]
     job = S.Job(id=jid, task_id=task.id, iteration=task.iteration, state='pending', envelope=env, requires=requires, parent_job_id=parent_id, step_id=step_id, slot_key=f'{turn_id}-{slot}', role_label=role_label, idempotency_key=f'{turn_id}:{slot}', available_at=now, created_at=now, updated_at=now)
     db.add(job)
-    if task.access == 'external':
+    if task.access == 'external' or env['access'] == 'external':
         reuse_or_open_gate(db, session_id=task.session_id, task_id=task.id, kind='approval', now=now, params=approval_params(task.id, task.iteration, task.plugin, task.repo, goal, task.access, equipment_digest(equipment)), payload={'job_id': jid, 'goal': goal, 'title': task.goal, 'equipment': equipment}, expires_at=now + timedelta(minutes=15))
     event(db, task, 'job_dispatched', goal, job)
     return job
@@ -63,6 +134,8 @@ def recover_unplaced(db):
     query = select(S.Job).join(S.Task).where(S.Job.state == 'pending', S.Job.attempts == 0, S.Task.access == 'readonly', S.Task.state.in_(('queued', 'working')), S.Job.iteration == S.Task.iteration, S.Job.created_at < utcnow() - timedelta(seconds=45), S.Job.envelope['executor'].as_string() != S.Task.dispatch_spec['executor'].as_string()).limit(8).with_for_update(skip_locked=True)
     for old in db.scalars(query):
         task = db.get(S.Task, old.task_id)
+        if old.envelope.get('template') or task.dispatch_spec.get('explicit_executor'):
+            continue
         if task.dispatch_spec.get('input_only_v1') or old.state != 'pending' or old.attempts or old.iteration != task.iteration or task.state not in ('queued', 'working') or task.access != 'readonly' or old.envelope.get('access') != 'readonly':
             continue
         online = available_executors(db, task)
@@ -87,6 +160,10 @@ def resume(db, task, job, turn_id, correction):
     return spawn(db, task, dict(goal=goal, step_id=job.step_id, executor=job.envelope.get('executor'), role_label=job.role_label or '继续'), turn_id, 0, prior=job, grace=not correction)
 def rework(db, task, gate, note):
     prior = db.scalar(select(S.Job).where(S.Job.task_id == task.id, S.Job.iteration == task.iteration, S.Job.state == 'done').order_by(S.Job.updated_at.desc(), S.Job.id.desc()).limit(1))
+    if prior and prior.envelope.get('review_target_job_id'):
+        prior = db.get(S.Job, prior.envelope['review_target_job_id'])
+    if prior and prior.envelope.get('template'):
+        task.working_state = {k: v for k, v in task.working_state.items() if k != 'review_round'}
     task.iteration, task.latest_result = task.iteration + 1, None
     goal = task.dispatch_spec.get('goal') or task.goal
     goal += '\n本轮返工要求：' + note if note else ''

@@ -1,7 +1,6 @@
 from __future__ import annotations
 import os
 import queue
-import shutil
 import signal
 import subprocess
 import threading
@@ -25,7 +24,7 @@ from pivot_worker.protocol import WorkerHttpClient
 from pivot_worker.receipt import replay_pending, send_terminal, submit_completion
 from pivot_worker.terminal import TerminalManager
 from pivot_worker.watchdog import WatchdogMonitor
-from pivot_worker.workspace import materialize_claude_config, prepare_workspace, worktree_for
+from pivot_worker.workspace import materialize_claude_config, materialize_equipment_skills, prepare_workspace, worktree_for
 def snapshot(root: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for folder, dirs, files in os.walk(root, followlinks=False):
@@ -157,7 +156,7 @@ class WorkerHost:
         caps = { 'terminal': linux or darwin_resume, 'readonly_only': self.cfg.readonly_only, 'input_only_v1': linux
             and type(self.executors.get('claude-code')) is ClaudeCodeExecutor, }
         supports_coding = ( linux and not self.cfg.readonly_only and labels.get('git')
-            and any(x['name'] == 'claude-code' and x['version'] != 'unavailable' for x in inventory) )
+            and any(x['name'] in ('claude-code', 'codex') and x['version'] != 'unavailable' for x in inventory) )
         repos = repo_inventory(self.cfg.project_root, self.cfg.projects) if supports_coding else {}
         if repos:
             caps['pinned_repo_v1'] = True
@@ -207,12 +206,10 @@ class WorkerHost:
             return input_only.launch(job, adapter, self.cfg.state_dir, spawn_contained)
         ws = prepare_workspace(job, self.cfg.state_dir, project_root=self.cfg.project_root, projects=self.cfg.projects)
         plugin_info = job.get('plugin') or {}
-        plugin_dir = self.client.ensure_plugin_cached( str(plugin_info.get('name') or ''), str(plugin_info.get('sha256') or ''),
-            str(plugin_info.get('bundle_uri') or ''), self.cfg.state_dir / 'plugins', )
+        plugin_dir = self.client.ensure_plugin_cached(*(str(plugin_info.get(k) or '') for k in ('name', 'sha256', 'bundle_uri')), self.cfg.state_dir / 'plugins')
         equipment = list(job.get('equipment') or [])
         cfg_dir = self.cfg.state_dir / 'configs' / str(job['job_id'])
-        fetch = getattr(self.client, 'fetch_skill', None)
-        gateway = None
+        fetch, gateway = getattr(self.client, 'fetch_skill', None), None
         if self.cfg.managed_gateway_url:
             token = os.environ.get('PIVOT_MAGPIE_TOKEN')
             if not token and (not isinstance(adapter, CursorExecutor)):
@@ -226,23 +223,24 @@ class WorkerHost:
                 gateway = (gw_url, gw_tok)
         env = dict(os.environ)
         strip_control_plane_secrets(env)
-        if isinstance(adapter, AcpExecutor):
-            cfg_dir.mkdir(parents=True, exist_ok=True)
-            materialized: dict[str, Any] = {'servers': [], 'mcp_env_keys': [], 'skills': []}
-            if gateway is not None:
-                env.update(adapter.gateway_env_for(gateway[0], gateway[1]))
-            kind = 'acp'
+        kind = next((k for k, cls in (('codex', CodexExecutor), ('pi', PiExecutor), ('cursor', CursorExecutor), ('acp', AcpExecutor))
+                     if isinstance(adapter, cls)), 'claude')
+        options = dict(job_model=job.get('model'), gateway=gateway)
+        if kind in ('claude', 'codex'):
+            options.update(equipment=equipment, skill_fetch=fetch)
+            if kind == 'claude':
+                options.update(template_dir=None if job.get('template') else self.cfg.template_dir, plugin_dir=None if job.get('template') else plugin_dir)
+            materialized = (materialize_codex_config if kind == 'codex' else materialize_claude_config)(cfg_dir, **options)
         else:
-            kind = next((name for name, cls in (("codex", CodexExecutor), ("pi", PiExecutor), ("cursor", CursorExecutor)) if isinstance(adapter, cls)), "claude")
-            builders = { 'codex': lambda: materialize_codex_config( cfg_dir, job_model=job.get('model'), gateway=gateway ), 'pi': lambda: materialize_pi_config(
-                    cfg_dir, job_model=job.get('model'), gateway=gateway ), 'cursor': lambda: {
-                    'servers': [], 'mcp_env_keys': [], 'skills': [], }, 'claude': lambda: materialize_claude_config( cfg_dir,
-                    template_dir=self.cfg.template_dir, plugin_dir=plugin_dir, job_model=job.get('model'), equipment=equipment, skill_fetch=fetch, gateway=gateway,
-                ), }
-            materialized = builders[kind]()
+            materialized = materialize_pi_config(cfg_dir, **options) if kind == 'pi' else {'mcp_env_keys': []}
+            materialized['skills'] = materialize_equipment_skills(cfg_dir, equipment, fetch)
+        if kind == 'acp':
+            if gateway is not None:
+                env.update(adapter.gateway_env_for(*gateway))
+        else:
             if self.cfg.managed_gateway_url and gateway is not None and kind != "cursor":
                 extra = f"{Path(self.cfg.managed_bins.get('pi') or find_worker_cli('pi') or '').parent}{os.pathsep}" if kind == "pi" else ""
-                env = { 'HOME': str(self.cfg.state_dir / 'home'), 'PATH': f'{extra}{os.defpath}', 'LANG': 'C.UTF-8', **(
+                env = { **{k: env[k] for k in materialized['mcp_env_keys'] if k in env}, 'HOME': str(self.cfg.state_dir / 'home'), 'PATH': f'{extra}{os.defpath}', 'LANG': 'C.UTF-8', **(
                         {'CODEX_API_KEY': gateway[1]} if kind == 'codex' else {'PIVOT_MAGPIE_TOKEN': gateway[1]} if kind == 'pi' else {} ), }
             elif gateway is not None and kind == 'codex':
                 env['CODEX_API_KEY'] = gateway[1]

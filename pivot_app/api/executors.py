@@ -119,7 +119,7 @@ def _publish_refresh(bus: Any) -> None:
     if bus is not None:
         bus.publish("runtime", {"workers_refresh": True}, session_id="user:primary", channel="web")
 def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, catalog=None, local_worker: LocalWorkerSetup | None = None, *, bus=None) -> None:
-    @router.get("/executor-detection")
+    @router.get("/executor-detection", response_model=dict[str, dict[str, Any]])
     def detection(request: Request, include_acp: bool = False):
         result = detect_local(include_acp=include_acp)
         try: require_control_host(request, settings); can_manage = local_worker is not None and catalog is not None
@@ -150,15 +150,15 @@ def _register_profile_routes(router: APIRouter, ledger: Ledger, settings=None, c
         first_model = next((model_map[cls] for cls in requested if cls != "cursor" and model_map.get(cls)), "")
         return local_worker.apply( ledger, settings, catalog, first_model, _mint_local_enrollment,
             classes=requested, models=model_map, install_if_missing=body.install_if_missing, )
-    @router.post("/executors/auto-configure")
+    @router.post("/executors/auto-configure", response_model=dict[str, Any])
     def auto_configure(body: AutoConfigureReq | None = None) -> dict[str, Any]:
         if settings is not None and getattr(settings, "cloud_restricted", False): raise HTTPException(status_code=403, detail="受限云端不支持自动配置执行器。")
         req = body or AutoConfigureReq()
         return auto_configure_environment(ledger, settings, catalog, include_worktree=req.include_worktree, prefer_flash_main=req.prefer_flash_main, bus=bus)
-    @router.get("/executors/routing")
+    @router.get("/executors/routing", response_model=dict[str, Any])
     def get_routing() -> dict[str, Any]:
         return read_routing_policy(ledger)
-    @router.put("/executors/routing")
+    @router.put("/executors/routing", response_model=dict[str, Any])
     def put_routing(body: RoutingReq) -> dict[str, Any]:
         if settings is not None and getattr(settings, "cloud_restricted", False): raise HTTPException(status_code=403, detail="受限云端不支持修改调度策略。")
         try: saved = save_routing_policy(ledger, default_executor=body.default_executor, priority=body.priority)

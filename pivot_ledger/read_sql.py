@@ -11,6 +11,7 @@ from pivot_ledger.event_fields import (
     event_diff_fields,
     event_reasoning_fields,
     event_status_fields,
+    event_template_fields,
 )
 from pivot_ledger.types import ActiveJobView, TaskView
 
@@ -161,7 +162,8 @@ SELECT {_TASK_OBJECT} AS task, t.state AS task_state,
     'detail', coalesce(e.detail, '{{}}'::jsonb),
     'job', CASE WHEN j.id IS NULL THEN NULL ELSE jsonb_build_object(
       'id', j.id, 'step_id', j.step_id, 'role_label', j.role_label,
-      'envelope', coalesce(j.envelope, '{{}}'::jsonb)) END
+      'envelope', jsonb_build_object('equipment', coalesce(j.envelope->'equipment', '[]'::jsonb),
+        'template', jsonb_build_object('slug', j.envelope#>>'{{template,slug}}', 'name', j.envelope#>>'{{template,name}}'))) END
   ) ORDER BY e.occurred_at, e.id)
   FROM events e LEFT JOIN jobs j ON j.id = e.job_id
   WHERE e.task_id = t.id AND e.kind <> 'git_snapshot_staged'), '[]'::jsonb) AS events,
@@ -261,6 +263,7 @@ def get_task(db: Session, task_id: str, session_id: str | None = None) -> dict[s
                 **raw,
                 **branch,
                 **event_diff_fields(payload),
+                **event_template_fields(payload, job.get('envelope') if job else None),
                 **event_reasoning_fields(payload),
                 **event_status_fields(payload, row["task_state"]),
             }
@@ -276,9 +279,12 @@ def project_sql(db: Session, session_id: str, budget: int = 8000) -> None:
 
 def events_after(db: Session, cursor: int, limit: int) -> list[dict[str, Any]]:
     sql = """
-    SELECT id, task_id, job_id, kind, notify, summary, actor, occurred_at
-    FROM events WHERE kind <> 'git_snapshot_staged'
-    ORDER BY ingested_at OFFSET :cursor LIMIT :limit
+    SELECT e.id, e.task_id, e.job_id, e.kind, e.notify, e.summary, e.actor, e.occurred_at,
+           coalesce(j.envelope#>>'{template,slug}', e.detail->>'template_slug') AS template_slug,
+           coalesce(j.envelope#>>'{template,name}', e.detail->>'template_name') AS template_name
+    FROM events e LEFT JOIN jobs j ON j.id = e.job_id AND j.task_id = e.task_id
+    WHERE e.kind <> 'git_snapshot_staged'
+    ORDER BY e.ingested_at OFFSET :cursor LIMIT :limit
     """
-    rows = db.connection().exec_driver_sql(sql, {"cursor": max(0, cursor), "limit": limit}).mappings()
+    rows = _execute(db, sql, {"cursor": max(0, cursor), "limit": limit})
     return [{**dict(row), "occurred_at": row["occurred_at"].isoformat()} for row in rows]

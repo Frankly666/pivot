@@ -1,5 +1,5 @@
 import { createElement, lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react'
-import { Blocks, Palette, Puzzle, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Blocks, Bot, Palette, Puzzle, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Extensions, Feedback, Schedule } from '../ui/RailIcons'
 import type { ScreenProps } from './types'
 import type { ConsoleState } from '../lib/store'
@@ -105,6 +105,7 @@ const loadAppearance = once('settings:appearance', () => import('../features/set
 const loadExecutors = once('settings:executors', () => loadSettingsBase().then(() => import('../features/settings/ExecutorsPane')))
 const loadSafety = once('settings:safety', () => import('../features/settings/SafetySettingsPane'))
 const loadCapabilities = once('settings:capabilities', () => import('../plugins/capabilities/Capabilities'))
+const loadWorkerTemplates = once('settings:worker-templates', () => loadSettingsBase().then(() => import('../features/settings/WorkerTemplatesPane')))
 const loadExtensions = once('settings:extensions', () => loadSettingsBase().then(() => import('../plugins/library/HostExtensionsPanel')))
 const loadReport = once('renderer:report', () => import('../features/mission/ReportArtifactCard'))
 const loadPlainText = once('renderer:text', () => import('../plugins/plain-text/PlainText'))
@@ -124,6 +125,7 @@ const PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
   'settings:executors': loadExecutors,
   'settings:safety': loadSafety,
   'settings:capabilities': loadCapabilities,
+  'settings:worker-templates': loadWorkerTemplates,
   'settings:extensions': loadExtensions,
 }
 
@@ -150,6 +152,7 @@ const plugins: readonly ViewPlugin[] = [
   { screen: { id: 'schedules', title: '定时任务', workspaceIcon: Schedule, visible: () => true, mount: lazyPreloaded('screen:schedules', loadSchedules) } },
   { settings: { id: 'appearance', group: 'personal', title: '外观', icon: Palette, order: 20, keywords: '显示 字体 字号 西文字体 中文字体 界面文字 内容文字 跟随系统 模式 主题 深色 浅色 颜色 黑白 信息密度 减少动态效果 动画 材质 提高对比度 安装 Pivot 独立窗口 客户端 桌面 主屏幕', pane: lazy(loadAppearance) } },
   { settings: { id: 'executors', group: 'workspace', title: '执行器与模型', order: 25, icon: SlidersHorizontal, keywords: 'agent 节点 思考 思考强度 并发 超时 主脑 默认模型 模型 工作机 设备 claude code codex cursor pi hy4std hy4flash', pane: lazy(loadExecutors) } },
+  { settings: { id: 'worker-templates', group: 'workspace', title: 'Worker 模板', order: 28, icon: Bot, keywords: '模板 预设 worker 角色 写代码 检查 mr review 技能 自动接力', pane: lazy(loadWorkerTemplates) } },
   { settings: { id: 'safety', group: 'personal', title: '安全与记忆', order: 30, icon: ShieldCheck, keywords: '暂停 偏好 记忆 审批 确认 权限 风险 隐私', pane: lazy(loadSafety) } },
   { settings: { id: 'capabilities', group: 'workspace', title: '工具与技能', order: 35, icon: Blocks, keywords: 'skill mcp tool 能力库 自动装配 工具 技能 插件 扩展', pane: lazy(loadCapabilities) } },
   { settings: { id: 'extensions', group: 'workspace', title: '功能扩展', order: 40, icon: Puzzle, keywords: '微内核 扩展 功能扩展 plugin.toml 热重载 运行时 开发者 诊断', pane: lazy(loadExtensions) } },

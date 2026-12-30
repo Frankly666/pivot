@@ -18,6 +18,7 @@ class PostMessageReq(BaseModel):
     priority: int | None = Field(default=None, strict=True, ge=0, le=3)
     worker_model: str | None = Field(default=None, pattern=r'^([A-Za-z0-9._-]+/[A-Za-z0-9._:@-]+)?$')
     worker_executor: str | None = Field(default=None, pattern=r'^([a-z0-9][a-z0-9_-]{0,31})?$')
+    worker_template: str | None = Field(default=None, pattern=r"^([a-z][a-z0-9-]{1,39})?$")
     attachments: list[AttachmentRefReq] = Field(default_factory=list, max_length=4)
     channel: str = "web"
     peer_id: str | None = None
@@ -56,6 +57,8 @@ class PluginView(PluginManifest):
     renderer: str
     sha256: str
 class EventView(BaseModel):
+    template_slug: str | None = None
+    template_name: str | None = None
     gate_id: str | None = None
     job_id: str | None = None
     step_id: str | None = None

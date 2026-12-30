@@ -40,13 +40,13 @@ def routes(router: APIRouter, ledger: Ledger, session) -> None:
         current = {item["kind"] + ":" + item["slug"]: item for item in task_overrides(db, task_id)}
         return options, current
 
-    @router.get("/tasks/{tid}/equipment")
+    @router.get("/tasks/{tid}/equipment", response_model=list[dict[str, str]])
     def read(tid: str, sid: str = Depends(session)):
         with ledger.readonly() as db:
             options, current = get(db, tid, sid)
             return [ {"key": key, "name": value["name"], "op": current.get(key, {}).get("op", "default")} for key, value in options.items() ]
 
-    @router.put("/tasks/{tid}/equipment")
+    @router.put("/tasks/{tid}/equipment", response_model=list[dict[str, str]])
     def write(tid: str, choice: Choice, sid: str = Depends(session)):
         if choice.op not in {"add", "remove", "default"}:
             raise HTTPException(422, "能力操作无效")
@@ -144,19 +144,19 @@ def _config(host: Any, ledger: Ledger, settings: AppSettings, ext_id: str, body:
 
 
 def register_host_routes(router: APIRouter, ledger: Ledger, settings: AppSettings, host: Any | None) -> None:
-    @router.get("/host/plugins")
+    @router.get("/host/plugins", response_model=dict[str, Any])
     def host_plugins() -> dict[str, Any]:
         return host.introspect() if host is not None else {key: [] for key in ("plugins", "extensions", "diagnostics", "services", "events", "waterfalls")}
 
-    @router.post("/host/extensions/{ext_id}/toggle")
+    @router.post("/host/extensions/{ext_id}/toggle", response_model=dict[str, Any])
     async def toggle_host_extension(ext_id: str, body: dict[str, bool]) -> dict[str, Any]:
         return await _toggle(host, ledger, settings, ext_id, body)
 
-    @router.post("/host/extensions/{ext_id}/reload")
+    @router.post("/host/extensions/{ext_id}/reload", response_model=dict[str, Any])
     async def reload_host_extension(ext_id: str) -> dict[str, Any]:
         return await _reload(host, ledger, settings, ext_id)
 
-    @router.put("/host/extensions/{ext_id}/config")
+    @router.put("/host/extensions/{ext_id}/config", response_model=dict[str, Any])
     def update_host_extension_config(ext_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return _config(host, ledger, settings, ext_id, body)
 
